@@ -14,6 +14,7 @@ import {
 } from "lucide-react";
 import { cn } from "@/lib/utils";
 import { ExplorerExerciseItem } from "@/app/actions/exercises";
+import { VisualMuscleSelector } from "@/components/ui/VisualMuscleSelector";
 
 interface ExercisesExplorerClientProps {
 	initialExercises: ExplorerExerciseItem[];
@@ -25,6 +26,7 @@ export function ExercisesExplorerClient({
 	const [searchQuery, setSearchQuery] = useState("");
 	const [selectedMuscle, setSelectedMuscle] = useState<string>("All");
 	const [onlyLogged, setOnlyLogged] = useState(false);
+	const [showVisualModel, setShowVisualModel] = useState(false);
 
 	// Extract unique muscle groups with count
 	const muscleGroups = useMemo(() => {
@@ -39,6 +41,15 @@ export function ExercisesExplorerClient({
 			{ name: "All", count: initialExercises.length },
 			...sorted.map((name) => ({ name, count: counts[name] })),
 		];
+	}, [initialExercises]);
+
+	const groupCountsMap = useMemo(() => {
+		const map: Record<string, number> = {};
+		initialExercises.forEach((ex) => {
+			const g = ex.muscleGroup || "Other";
+			map[g] = (map[g] || 0) + 1;
+		});
+		return map;
 	}, [initialExercises]);
 
 	// Filtered exercises
@@ -120,7 +131,34 @@ export function ExercisesExplorerClient({
 						<Trophy className={cn("w-3.5 h-3.5", onlyLogged ? "text-black" : "text-brand-primary")} />
 						<span>With PRs Only ({loggedCount})</span>
 					</button>
+
+					{/* Visual Anatomy Toggle */}
+					<button
+						type="button"
+						onClick={() => setShowVisualModel(!showVisualModel)}
+						className={cn(
+							"px-4 py-3 rounded-2xl text-xs font-bold border transition-all flex items-center justify-center gap-2 shrink-0 cursor-pointer",
+							showVisualModel
+								? "bg-brand-primary text-black border-brand-primary shadow-xs"
+								: "bg-foreground/[0.03] border-foreground/10 text-foreground/70 hover:text-foreground hover:bg-foreground/[0.06]",
+						)}>
+						<Dumbbell className="w-3.5 h-3.5" />
+						<span>{showVisualModel ? "Hide Anatomy" : "Visual Anatomy"}</span>
+					</button>
 				</div>
+
+				{/* Collapsible Visual Muscle Selector */}
+				{showVisualModel && (
+					<div className="animate-in fade-in slide-in-from-top-3 duration-300">
+						<VisualMuscleSelector
+							selectedMuscle={selectedMuscle}
+							onSelectMuscle={setSelectedMuscle}
+							availableGroups={muscleGroups.map((g) => g.name)}
+							groupCounts={groupCountsMap}
+							dualView
+						/>
+					</div>
+				)}
 
 				{/* Muscle Group Horizontal Pill Strip */}
 				<div className="flex overflow-x-auto gap-1.5 pb-1 no-scrollbar">
