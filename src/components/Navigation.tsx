@@ -75,6 +75,13 @@ export function Navigation() {
 			mobile: true,
 			desktop: true,
 		},
+		{
+			href: "/exercises",
+			icon: Dumbbell,
+			label: "Exercises",
+			mobile: false,
+			desktop: true,
+		},
 	];
 
 	return (

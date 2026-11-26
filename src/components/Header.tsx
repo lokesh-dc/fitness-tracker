@@ -24,6 +24,10 @@ export function Header({ title, subtitle, showBack, backHref, avatarUrl: customA
 	const avatarUrl = customAvatarUrl || getUserAvatarUrl(userGender);
 
 	const handleBack = (e: React.MouseEvent) => {
+		if (backHref) {
+			// If an explicit back destination is provided, allow normal Link navigation
+			return;
+		}
 		if (typeof window !== "undefined" && window.history.length > 1) {
 			e.preventDefault();
 			router.back();
