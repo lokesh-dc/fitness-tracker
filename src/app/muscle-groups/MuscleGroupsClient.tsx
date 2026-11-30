@@ -7,7 +7,7 @@ import { MuscleGroupGrid } from "@/components/analytics/MuscleGroupGrid";
 import { MuscleGroupSidebar } from "@/components/sidebar/MuscleGroupSidebar";
 import { subDays, isAfter, parseISO, startOfYear, addWeeks } from "date-fns";
 import { cn } from "@/lib/utils";
-import { PieChart, TrendingUp, Target, Info } from "lucide-react";
+import { PieChart, TrendingUp, Target, Info, Dumbbell } from "lucide-react";
 import Link from "next/link";
 
 type TimeRange = "1W" | "4W" | "1M" | "3M" | "6M" | "ALL";
@@ -128,6 +128,28 @@ export default function MuscleGroupsClient({ data }: MuscleGroupsClientProps) {
 				/>
 			}>
 			<div className="space-y-6 md:space-y-8 pb-12">
+				{/* ── Top Hub Navigation: Muscle Analytics vs Exercise Explorer ── */}
+				<div className="flex items-center justify-between border-b border-foreground/[0.06] pb-3">
+					<div className="flex items-center gap-2">
+						<div className="inline-flex items-center gap-1.5 px-3 py-1.5 rounded-xl text-xs font-bold bg-brand-primary/15 text-brand-primary border border-brand-primary/25 shadow-xs">
+							<PieChart className="w-3.5 h-3.5" />
+							<span>Muscle Analytics</span>
+						</div>
+						<Link
+							href="/exercises"
+							className="inline-flex items-center gap-1.5 px-3 py-1.5 rounded-xl text-xs font-semibold text-foreground/50 hover:text-foreground hover:bg-foreground/5 transition-all">
+							<Dumbbell className="w-3.5 h-3.5" />
+							<span>Exercise Explorer</span>
+						</Link>
+					</div>
+
+					<Link
+						href="/exercises"
+						className="text-xs font-semibold text-brand-primary hover:underline hidden sm:inline">
+						Explore 799+ Movements & Timelines →
+					</Link>
+				</div>
+
 				{/* ── Mobile stats strip ── */}
 				<div className="lg:hidden grid grid-cols-3 gap-2.5">
 					{/* Balance */}

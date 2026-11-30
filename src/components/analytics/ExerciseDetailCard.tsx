@@ -260,7 +260,7 @@ export function ExerciseDetailCard({
 									</div>
 
 									<Link
-										href={`/analytics?exercise=${encodeURIComponent(exercise.exerciseName)}`}
+										href={`/analytics/exercise-timeline?exercise=${encodeURIComponent(exercise.exerciseName)}`}
 										className="flex items-center gap-1.5 text-[10px] font-black text-brand-primary uppercase tracking-widest hover:translate-x-1 transition-transform">
 										View Full Timeline <ArrowUpRight className="w-3 h-3" />
 									</Link>

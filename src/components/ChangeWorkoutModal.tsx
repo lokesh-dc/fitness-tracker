@@ -9,7 +9,7 @@ import {
 	Search,
 	X,
 } from "lucide-react";
-import MuscleBodyMap from "@/components/ui/MuscleBodyMap";
+import { VisualMuscleSelector } from "@/components/ui/VisualMuscleSelector";
 import MuscleIcon from "@/components/ui/MuscleIcon";
 import { GlassCard } from "@/components/ui/GlassCard";
 import { cn } from "@/lib/utils";
@@ -244,10 +244,12 @@ export default function ChangeWorkoutModal({
 								</p>
 
 								<div className="flex-1 overflow-y-auto px-6 pb-4">
-									<MuscleBodyMap
-										groups={bodyGroups}
-										selected={selectedMuscles}
-										onToggle={toggleMuscle}
+									<VisualMuscleSelector
+										mode="multi"
+										selectedMuscles={selectedMuscles}
+										onToggleMuscle={toggleMuscle}
+										availableGroups={Array.from(namesByMuscle.keys())}
+										compact
 									/>
 
 									{/* What you picked, in words */}

@@ -30,6 +30,7 @@ import { useRouter } from "next/navigation";
 import { cn } from "@/lib/utils";
 import { savePlanTemplates } from "@/app/actions/plan";
 import { getExerciseHistory } from "@/app/actions/analytics";
+import { VisualMuscleSelector } from "@/components/ui/VisualMuscleSelector";
 import {
 	Exercise,
 	ExerciseDefinition,
@@ -172,6 +173,7 @@ export function PlanDesigner({
 	const [searchQuery, setSearchQuery] = useState("");
 	const [selectedMuscleFilter, setSelectedMuscleFilter] =
 		useState<string>("All");
+	const [showVisualModel, setShowVisualModel] = useState<boolean>(false);
 	const [draftSelectedExercises, setDraftSelectedExercises] = useState<
 		string[]
 	>([]);
@@ -190,6 +192,15 @@ export function PlanDesigner({
 			new Set(availableExercises.map((e) => e.muscleGroup).filter(Boolean)),
 		).sort();
 		return ["All", ...groups];
+	}, [availableExercises]);
+
+	const muscleGroupCounts = useMemo(() => {
+		const counts: Record<string, number> = {};
+		availableExercises.forEach((ex) => {
+			const group = ex.muscleGroup || "Other";
+			counts[group] = (counts[group] || 0) + 1;
+		});
+		return counts;
 	}, [availableExercises]);
 
 	const [masterWeekData, setMasterWeekData] = useState<
@@ -1686,26 +1697,54 @@ export function PlanDesigner({
 								/>
 							</div>
 
-							{/* Muscle Category Filter Chips */}
-							<div className="flex overflow-x-auto gap-1.5 no-scrollbar pb-0.5">
-								{availableMuscleGroups.map((group) => {
-									const isSelected = selectedMuscleFilter === group;
-									return (
-										<button
-											key={group}
-											type="button"
-											onClick={() => setSelectedMuscleFilter(group)}
-											className={cn(
-												"px-3 py-1 rounded-lg text-xs font-semibold whitespace-nowrap transition-colors",
-												isSelected
-													? "bg-brand-primary text-black font-bold"
-													: "bg-foreground/5 text-foreground/60 hover:bg-foreground/10 hover:text-foreground",
-											)}>
-											{group}
-										</button>
-									);
-								})}
+							{/* Muscle Category Filter Chips & Visual Toggle */}
+							<div className="flex items-center justify-between gap-2">
+								<div className="flex overflow-x-auto gap-1.5 no-scrollbar pb-0.5 flex-1">
+									{availableMuscleGroups.map((group) => {
+										const isSelected = selectedMuscleFilter === group;
+										return (
+											<button
+												key={group}
+												type="button"
+												onClick={() => setSelectedMuscleFilter(group)}
+												className={cn(
+													"px-3 py-1 rounded-lg text-xs font-semibold whitespace-nowrap transition-colors cursor-pointer",
+													isSelected
+														? "bg-brand-primary text-black font-bold shadow-xs"
+														: "bg-foreground/5 text-foreground/60 hover:bg-foreground/10 hover:text-foreground",
+												)}>
+												{group}
+											</button>
+										);
+									})}
+								</div>
+
+								<button
+									type="button"
+									onClick={() => setShowVisualModel(!showVisualModel)}
+									className={cn(
+										"px-2.5 py-1 rounded-lg text-xs font-bold whitespace-nowrap transition-all border flex items-center gap-1.5 shrink-0 cursor-pointer",
+										showVisualModel
+											? "bg-brand-primary text-black border-brand-primary shadow-xs"
+											: "bg-foreground/5 border-foreground/10 text-foreground/70 hover:text-foreground hover:bg-foreground/10",
+									)}>
+									<Dumbbell className="w-3.5 h-3.5" />
+									<span>{showVisualModel ? "Hide Anatomy" : "Visual Anatomy"}</span>
+								</button>
 							</div>
+
+							{/* Interactive Visual Muscle Model */}
+							{showVisualModel && (
+								<div className="pt-2 animate-in fade-in slide-in-from-top-2 duration-200">
+									<VisualMuscleSelector
+										selectedMuscle={selectedMuscleFilter}
+										onSelectMuscle={setSelectedMuscleFilter}
+										availableGroups={availableMuscleGroups}
+										groupCounts={muscleGroupCounts}
+										compact
+									/>
+								</div>
+							)}
 						</div>
 
 						{/* Exercise List */}
