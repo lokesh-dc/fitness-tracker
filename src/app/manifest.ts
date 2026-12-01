@@ -7,8 +7,8 @@ export default function manifest(): MetadataRoute.Manifest {
     description: 'Premium Workout & Progress Tracking',
     start_url: '/',
     display: 'standalone',
-    background_color: '#000000',
-    theme_color: '#f97316',
+    background_color: '#0d0d0d',
+    theme_color: '#0d0d0d',
     icons: [
       {
         src: '/icon-192x192.png',
@@ -19,12 +19,6 @@ export default function manifest(): MetadataRoute.Manifest {
         src: '/icon-512x512.png',
         sizes: '512x512',
         type: 'image/png',
-      },
-      {
-        src: '/icon-512x512.png',
-        sizes: '512x512',
-        type: 'image/png',
-        purpose: 'maskable',
       },
     ],
   };

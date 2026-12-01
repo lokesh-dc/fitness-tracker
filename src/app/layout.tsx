@@ -7,6 +7,13 @@ import { LaunchScreen } from "@/components/ui/LaunchScreen";
 
 import "@/app/globals.css";
 
+const appleStartupSizes = [
+	[750, 1334, 2], [828, 1792, 2], [1125, 2436, 3], [1242, 2688, 3],
+	[1170, 2532, 3], [1179, 2556, 3], [1284, 2778, 3], [1290, 2796, 3],
+	[1206, 2622, 3], [1320, 2868, 3], [1536, 2048, 2], [1640, 2360, 2],
+	[1668, 2388, 2], [2048, 2732, 2],
+];
+
 export const metadata: Metadata = {
 	title: "Fitness Tracker",
 	description: "Premium Workout & Progress Tracking",
@@ -14,14 +21,19 @@ export const metadata: Metadata = {
 		capable: true,
 		statusBarStyle: "black-translucent",
 		title: "Fitness Tracker",
+		startupImage: appleStartupSizes.map(([width, height, scale]) => ({
+			url: `/splash/${width}x${height}.png`,
+			media: `(device-width: ${width / scale}px) and (device-height: ${height / scale}px) and (-webkit-device-pixel-ratio: ${scale}) and (orientation: portrait)`,
+		})),
 	},
+	icons: { apple: "/icon-192x192.png" },
 	formatDetection: {
 		telephone: false,
 	},
 };
 
 export const viewport: Viewport = {
-	themeColor: "#000000",
+	themeColor: "#0d0d0d",
 	width: "device-width",
 	initialScale: 1,
 	maximumScale: 1,
