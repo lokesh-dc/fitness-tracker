@@ -1,5 +1,7 @@
 "use client";
 
+import { toLocalDayString } from "@/lib/day-boundary";
+
 import React, { useState } from "react";
 import { useRouter } from "next/navigation";
 import { FirstSessionGoalProfile } from "@/types/onboarding";
@@ -165,7 +167,7 @@ export function FirstSessionFlow({
       id: "",
       userId: "",
       name: `Starter AI Routine · ${goalProfile.daysPerWeek} Days`,
-      startDate: new Date().toISOString().split("T")[0],
+      startDate: toLocalDayString(new Date()),
       numWeeks: 4,
       createdAt: new Date(),
       mobilityWarmupIds: [],

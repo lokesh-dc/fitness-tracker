@@ -6,6 +6,8 @@ import { AnimatePresence, motion, useReducedMotion } from "framer-motion";
 import { Moon, X } from "lucide-react";
 import { GlassCard } from "@/components/ui/GlassCard";
 import { getSleepEntries, saveSleepEntry, type SleepEntry } from "@/app/actions/sleep";
+import { SleepTimeRange } from "./SleepTimeRange";
+import { minutesToTime, sleepHours } from "@/lib/sleep-time";
 
 const labels = ["", "Very poor", "Poor", "Okay", "Good", "Great"];
 function localDate(date: Date) {
@@ -42,6 +44,7 @@ function SleepCharacter({ entry }: { entry: SleepEntry }) {
       <h3 className="mt-2 text-xl font-bold text-foreground">{title}</h3>
       <p className="mx-auto mt-2 max-w-xs text-sm leading-relaxed text-foreground/60">{message}</p>
       <p className="mt-4 text-sm font-semibold text-indigo-400">{duration(entry.hours)} · {labels[entry.quality]}</p>
+      {entry.bedtime && entry.wakeTime && <p className="mt-1 text-xs text-foreground/50">{entry.bedtime} – {entry.wakeTime}</p>}
     </div>
   );
 }
@@ -50,7 +53,9 @@ export function SleepTracker() {
   const [entries, setEntries] = useState<SleepEntry[]>([]);
   const [today, setToday] = useState("");
   const [date, setDate] = useState("");
-  const [hours, setHours] = useState(8);
+  const [bedtime, setBedtime] = useState("23:00");
+  const [wakeTime, setWakeTime] = useState("07:00");
+  const hours = sleepHours(bedtime, wakeTime);
   const [quality, setQuality] = useState(3);
   const [editing, setEditing] = useState(false);
   const [result, setResult] = useState<SleepEntry | null>(null);
@@ -103,7 +108,8 @@ export function SleepTracker() {
   function selectDate(day: string) {
     setDate(day);
     const entry = entries.find((item) => item.date === day);
-    setHours(entry?.hours ?? 8);
+    setWakeTime(entry?.wakeTime ?? "07:00");
+    setBedtime(entry?.bedtime ?? minutesToTime(420 - (entry?.hours ?? 8) * 60));
     setQuality(entry?.quality ?? 3);
   }
   function openEditor(day: string) {
@@ -121,7 +127,7 @@ export function SleepTracker() {
     setSaving(true);
     setError("");
     try {
-      const entry = { date, hours, quality };
+      const entry = { date, hours, quality, bedtime, wakeTime };
       await saveSleepEntry(entry);
       setEntries((prev) => [entry, ...prev.filter((item) => item.date !== date)].sort((a, b) => b.date.localeCompare(a.date)).slice(0, 30));
       setResult(entry);
@@ -142,9 +148,7 @@ export function SleepTracker() {
           </div>
           <button type="button" onClick={() => openEditor(today)} disabled={loading} className="rounded-xl bg-indigo-500/15 px-3 py-2 text-xs font-semibold text-indigo-400 disabled:opacity-50">{todayEntry ? "Edit" : "Log sleep"}</button>
         </div>
-        <div className="mt-4"><p className="text-sm text-foreground/70">{loading ? "Loading sleep..." : todayEntry ? `Today: ${duration(todayEntry.hours)} · ${labels[todayEntry.quality]}` : "How did you sleep last night?"}</p>
-
-        </div>
+        <div className="mt-4"><p className="text-sm text-foreground/70">{loading ? "Loading sleep..." : todayEntry ? `Today: ${duration(todayEntry.hours)} · ${labels[todayEntry.quality]}` : "How did you sleep last night?"}</p>{todayEntry?.bedtime && todayEntry.wakeTime && <p className="mt-1 text-xs text-foreground/45">{todayEntry.bedtime} – {todayEntry.wakeTime}</p>}</div>
         {!editing && error && <p role="alert" className="mt-3 text-xs text-red-400">{error}</p>}
         <div className="mt-4 flex items-center justify-between gap-3 border-t border-foreground/5 pt-4">
           <p className="text-xs font-semibold text-foreground/60">Your last {range} days</p>
@@ -187,7 +191,8 @@ export function SleepTracker() {
               <div className="flex items-center justify-between"><div><h2 id="sleep-sheet-title" className="text-lg font-bold">{result ? "Your sleep" : "Log your sleep"}</h2><p className="mt-0.5 text-xs text-foreground/50">{result ? "A moment for recovery" : "For the day you woke up"}</p></div><button type="button" onClick={close} disabled={saving} aria-label="Close sleep tracker" className="rounded-full bg-foreground/5 p-2 text-foreground/60"><X className="h-5 w-5" /></button></div>
               {result ? <div className="pt-6"><SleepCharacter entry={result} /><button type="button" onClick={close} className="mt-7 w-full rounded-xl bg-indigo-500 px-4 py-3.5 text-sm font-semibold text-white">Done</button></div> : <div className="mt-6 space-y-6">
                 <label className="flex items-center justify-between gap-3 text-sm text-foreground/70">Wake-up date<input type="date" value={date} max={today} onChange={(event) => selectDate(event.target.value)} className="rounded-lg border border-foreground/10 bg-transparent px-2 py-1.5 text-foreground" /></label>
-                <div><div className="mb-3 flex justify-between gap-3 text-sm"><label htmlFor="sleep-hours">How long did you sleep?</label><span className="font-semibold text-indigo-400">{duration(hours)}</span></div><input id="sleep-hours" type="range" min="0" max="24" step="0.25" value={hours} onChange={(event) => setHours(Number(event.target.value))} aria-valuetext={duration(hours)} className="w-full accent-indigo-500" /><div className="flex justify-between text-[11px] text-foreground/40"><span>0h</span><span>24h</span></div></div>
+                <SleepTimeRange bedtime={bedtime} wakeTime={wakeTime} onBedtimeChange={setBedtime} onWakeTimeChange={setWakeTime} />
+                {selected && !selected.bedtime && <p className="-mt-3 text-xs leading-relaxed text-foreground/55">This entry only has a saved duration. These times are suggestions—adjust them before updating.</p>}
                 <div><div className="mb-3 flex justify-between gap-3 text-sm"><label htmlFor="sleep-quality">How was your sleep?</label><span className="font-semibold text-indigo-400">{labels[quality]}</span></div><input id="sleep-quality" type="range" min="1" max="5" step="1" value={quality} onChange={(event) => setQuality(Number(event.target.value))} aria-valuetext={labels[quality]} className="w-full accent-indigo-500" /><div className="flex justify-between text-[11px] text-foreground/40"><span>Very poor</span><span>Great</span></div></div>
                 {error && <p role="alert" className="text-xs text-red-400">{error}</p>}
                 <button type="button" onClick={save} disabled={saving || !date || date > today} className="w-full rounded-xl bg-indigo-500 px-4 py-3.5 text-sm font-semibold text-white disabled:opacity-50">{saving ? "Saving..." : selected ? "Update sleep" : "Save sleep"}</button>

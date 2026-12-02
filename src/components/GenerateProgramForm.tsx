@@ -1,5 +1,8 @@
 "use client";
 
+import { toLocalDayString } from "@/lib/day-boundary";
+import { MONDAY_FIRST_DAYS, mondayFirstDayOrder } from "@/lib/calendar-week";
+
 import { useCallback, useEffect, useState, type ReactNode } from "react";
 import { GlassCard } from "@/components/ui/GlassCard";
 import { GlassSlider } from "@/components/ui/GlassSlider";
@@ -447,7 +450,7 @@ export function GenerateProgramForm({
 	useEffect(() => {
 		const recommended = SPLIT_FOR_DAYS[daysPerWeek] ?? "full-body";
 		setSplitStyle(recommended);
-		const sorted = normalizeTrainingDays(trainingDays, daysPerWeek).sort((a, b) => a - b);
+		const sorted = normalizeTrainingDays(trainingDays, daysPerWeek).sort(mondayFirstDayOrder);
 		const labels = getDefaultDayLabels(recommended, sorted.length);
 		const assignments: DayAssignments = {};
 		sorted.forEach((dow, i) => { assignments[dow] = [labels[i]]; });
@@ -639,7 +642,7 @@ export function GenerateProgramForm({
 			id: "",
 			userId: "",
 			name: `AI Program · ${splitLabel} · ${daysPerWeek} days`,
-			startDate: new Date().toISOString().split("T")[0],
+			startDate: toLocalDayString(new Date()),
 			numWeeks: weeksCount,
 			createdAt: new Date(),
 		};
@@ -895,7 +898,8 @@ export function GenerateProgramForm({
 								</div>
 
 								<div className="grid grid-cols-7 gap-1.5">
-									{WEEKDAY_ABBR.map((label, dow) => {
+									{MONDAY_FIRST_DAYS.map((dow) => {
+										const label = WEEKDAY_ABBR[dow];
 										const selected = trainingDays.includes(dow);
 										return (
 											<button
@@ -970,7 +974,7 @@ export function GenerateProgramForm({
 												onClick={() => {
 													setSplitStyle(opt.value);
 													// Recompute default day assignments for the new split
-													const sorted = [...effectiveTrainingDays].sort((a, b) => a - b);
+													const sorted = [...effectiveTrainingDays].sort(mondayFirstDayOrder);
 													const labels = getDefaultDayLabels(opt.value, sorted.length);
 													const assignments: DayAssignments = {};
 													sorted.forEach((dow, i) => { assignments[dow] = [labels[i]]; });
@@ -1020,7 +1024,7 @@ export function GenerateProgramForm({
 					const sessionOptions = Array.from(
 						new Set(getDefaultDayLabels(splitStyle, 7)),
 					);
-					const sortedDays = [...effectiveTrainingDays].sort((a, b) => a - b);
+					const sortedDays = [...effectiveTrainingDays].sort(mondayFirstDayOrder);
 					// Session types currently placed somewhere across the week
 					const assignedLabels = sortedDays.flatMap(
 						(dow) => dayAssignments[dow] ?? [],

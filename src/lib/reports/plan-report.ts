@@ -1,3 +1,4 @@
+import { calendarWeekIndex, calendarWeeksInPlan, mondayOf, shiftDay, planTemplateWeek } from "../calendar-week";
 /** Pure calculations for a plan report. Dates are calendar-day strings in UTC. */
 export type ReportSet = { weight?: number | string; reps?: number | string; completed?: boolean };
 export type ReportExercise = { exerciseId?: string; name?: string; isSkipped?: boolean; sets?: ReportSet[] };
@@ -20,19 +21,19 @@ export function buildPlanReportData(startDate: string, numWeeks: number, allLogs
  const logged = new Set(loggedDates);
  const templatesForDay = (week: number, day: number) => templates.find(t => t.dayOfWeek === day && t.weekNumber === week) ?? templates.find(t => t.dayOfWeek === day && (t.weekNumber === 1 || !t.weekNumber));
  const scheduledDates: string[] = [];
- const weekly = Array.from({length: numWeeks}, (_, i) => ({week:i+1, volume:0, sets:0, scheduled:0, completed:0, logged:0, elapsed:false, complete:false}));
+ const weekly = Array.from({length: calendarWeeksInPlan(startDate, numWeeks)}, (_, i) => ({week:i+1, volume:0, sets:0, scheduled:0, completed:0, logged:0, elapsed:false, complete:false, inProgress: today >= shiftDay(mondayOf(startDate), i * 7) && today <= shiftDay(mondayOf(startDate), i * 7 + 6)}));
  for (let i = 0; i < totalDays; i++) {
   const date = dateOffset(startDate, i);
-  const week = Math.floor(i / 7);
+  const week = calendarWeekIndex(startDate, date);
   const item = weekly[week];
-  const template = templatesForDay(week + 1, dayDate(date).getUTCDay());
+  const template = templatesForDay(planTemplateWeek(startDate, date), dayDate(date).getUTCDay());
   if (template?.exercises?.length) scheduledDates.push(date);
   if (date <= cutoff && date >= startDate) {
    item.elapsed = true;
    if (template?.exercises?.length) { item.scheduled++; if (logged.has(date)) item.completed++; }
    if (logged.has(date)) item.logged++;
   }
-  if (i % 7 === 6 && date <= cutoff) item.complete = true;
+  if (date === shiftDay(mondayOf(date), 6) && mondayOf(date) >= startDate && date <= cutoff) item.complete = true;
  }
  const byId = new Map(definitions.map(def => [def.id, def]));
  const byName = new Map(definitions.map(def => [def.name.trim().toLowerCase(), def]));
@@ -43,7 +44,7 @@ export function buildPlanReportData(startDate: string, numWeeks: number, allLogs
  const durations: number[] = [];
  for (const log of workoutLogs) {
   const date = dateKey(log.date);
-  const week = Math.floor((dayDate(date).getTime() - dayDate(startDate).getTime()) / DAY / 7);
+  const week = calendarWeekIndex(startDate, date);
   const exercisesInSession = new Set<string>();
   for (const ex of log.exercises || []) {
    if (ex.isSkipped) continue;

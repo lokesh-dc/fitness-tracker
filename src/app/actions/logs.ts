@@ -12,7 +12,10 @@ import {
   toUTCStartOfDay,
   toUTCEndOfDay,
   toUTCDayString,
+  toLocalDayString,
 } from "@/lib/day-boundary";
+import { mondayOf, shiftDay } from "@/lib/calendar-week";
+import { getUserToday } from "@/lib/user-day";
 
 // export async function saveWorkoutSession(
 //   data: {
@@ -293,9 +296,8 @@ export async function saveWorkoutSession(
     }
 
     if (updateTemplate) {
-      const targetDate = date ? new Date(date) : new Date();
-      const targetDateStr = targetDate.toISOString().split("T")[0];
-      const dayOfWeek = targetDate.getDay();
+      const targetDateStr = toUTCDayString(toUTCStartOfDay(date));
+      const dayOfWeek = new Date(`${targetDateStr}T00:00:00Z`).getUTCDay();
 
       // Find the plan that was "active" on that day
       const activePlan = await db.collection("PlanDocument").findOne(
@@ -453,21 +455,18 @@ export async function getThisWeekWeightData(
     const db = await getDb();
 
     const now = referenceDate ? new Date(referenceDate) : new Date();
-    // Sunday-start week convention; boundaries are UTC midnight so they line
-    // up with the canonical UTC-midnight WorkoutLog day-keys.
-    const dayOfWeek = now.getDay();
-    const sunday = toUTCStartOfDay(
-      new Date(now.getFullYear(), now.getMonth(), now.getDate() - dayOfWeek),
-    );
-
-    const saturday = toUTCEndOfDay(new Date(sunday.getTime() + 6 * 86400000));
+    const todayStr = typeof referenceDate === "string" && /^\d{4}-\d{2}-\d{2}$/.test(referenceDate)
+      ? referenceDate : referenceDate ? toLocalDayString(now) : await getUserToday();
+    const mondayKey = mondayOf(todayStr);
+    const monday = toUTCStartOfDay(mondayKey);
+    const sundayEnd = new Date(toUTCStartOfDay(shiftDay(mondayKey, 7)).getTime() - 1);
 
     // Fetch all logs this week that have a valid bodyWeight
     const weekLogs = await db
       .collection("WorkoutLog")
       .find({
         userId,
-        date: { $gte: sunday, $lte: saturday },
+        date: { $gte: monday, $lte: sundayEnd },
         bodyWeight: { $exists: true, $ne: null, $gt: 0 },
       })
       .sort({ date: 1 })
@@ -477,27 +476,21 @@ export async function getThisWeekWeightData(
     // Map logs by yyyy-MM-dd
     const weightByDateStr = new Map<string, number>();
     for (const log of weekLogs) {
-      const dStr = format(new Date(log.date), "yyyy-MM-dd");
+      const dStr = toUTCDayString(new Date(log.date));
       weightByDateStr.set(dStr, Math.round(Number(log.bodyWeight) * 10) / 10);
     }
 
-    const todayStr = format(now, "yyyy-MM-dd");
     const days: WeekDayWeight[] = [];
 
     for (let i = 0; i < 7; i++) {
-      const d = new Date(sunday);
-      d.setDate(sunday.getDate() + i);
-      const dateStr = format(d, "yyyy-MM-dd");
+      const dateStr = shiftDay(mondayKey, i);
       const isToday = dateStr === todayStr;
-      const isFuture = d > now && !isToday;
-      const weight = weightByDateStr.get(dateStr) ?? null;
-
       days.push({
-        dayName: format(d, "EEE"),
+        dayName: ["Mon", "Tue", "Wed", "Thu", "Fri", "Sat", "Sun"][i],
         dateStr,
-        weight,
+        weight: weightByDateStr.get(dateStr) ?? null,
         isToday,
-        isFuture,
+        isFuture: dateStr > todayStr,
       });
     }
 
@@ -507,7 +500,7 @@ export async function getThisWeekWeightData(
       .findOne(
         {
           userId,
-          date: { $lt: sunday },
+          date: { $lt: monday },
           bodyWeight: { $exists: true, $ne: null, $gt: 0 },
         },
         { sort: { date: -1 }, projection: { date: 1, bodyWeight: 1 } }
@@ -613,9 +606,8 @@ export async function saveSingleExerciseLog(
     }
 
     if (updateTemplate) {
-      const targetDate = date ? new Date(date) : new Date();
-      const targetDateStr = targetDate.toISOString().split("T")[0];
-      const dayOfWeek = targetDate.getDay();
+      const targetDateStr = toUTCDayString(toUTCStartOfDay(date));
+      const dayOfWeek = new Date(`${targetDateStr}T00:00:00Z`).getUTCDay();
 
       const activePlan = await db.collection("PlanDocument").findOne(
         {

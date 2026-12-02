@@ -41,3 +41,17 @@ test("upcoming days and zero-weight exercises do not create false progress",()=>
  assert.equal(result.bodyWeightSeries.length,1);
  assert.equal(result.exerciseProgress.length,0);
 });
+
+test("calendar weeks run Monday to Sunday without changing midweek plan dates or template assignments",()=>{
+ const result=buildPlanReportData("2026-01-07",2,[
+  {date:"2026-01-07",exercises:[{name:"Press",sets:[{weight:10,reps:1}]}]},
+  {date:"2026-01-12",exercises:[{name:"Press",sets:[{weight:20,reps:1}]}]},
+  {date:"2026-01-14",exercises:[{name:"Press",sets:[{weight:30,reps:1}]}]},
+  {date:"2026-01-20",exercises:[{name:"Press",sets:[{weight:40,reps:1}]}]},
+ ],[{weekNumber:1,dayOfWeek:1,exercises:[{}]},{weekNumber:1,dayOfWeek:3,exercises:[{}]},{weekNumber:2,dayOfWeek:3,exercises:[]}],[],"2026-01-20");
+ assert.deepEqual(result.weeklyVolume.map(w=>w.volume),[10,50,40]);
+ assert.deepEqual(result.weeklyVolume.map(w=>w.logged),[1,2,1]);
+ assert.deepEqual(result.weeklyVolume.map(w=>w.complete),[false,true,false]);
+ assert.deepEqual(result.scheduledDates,["2026-01-07","2026-01-12","2026-01-19"]);
+ assert.equal(result.totalSessions,4);
+});

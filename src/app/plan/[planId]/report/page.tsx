@@ -1,6 +1,6 @@
 import { getPlanReport } from "@/app/actions/plan";
 import { Header } from "@/components/Header";
-import { differenceInCalendarDays, format } from "date-fns";
+import { format } from "date-fns";
 import { GlassCard } from "@/components/ui/GlassCard";
 import { redirect } from "next/navigation";
 import Link from "next/link";
@@ -26,6 +26,7 @@ import { PlanCalendar } from "./PlanCalendar";
 import { AdherenceRing } from "./AdherenceRing";
 import { BodyWeightTrend, ExerciseProgress, MuscleBreakdown, PlanRecap, WeeklyConsistency, WorkloadChart } from "./ReportWidgets";
 import { MiniSparkline } from "./MiniSparkline";
+import { getUserToday } from "@/lib/user-day";
 
 const fmtCompact = (n: number) =>
 	n >= 1000 ? `${(n / 1000).toFixed(1)}k` : `${n}`;
@@ -102,16 +103,14 @@ export default async function PlanReportPage({
 	const isEmpty = report.totalSessions === 0;
 	const planEnd = new Date(report.startDate + "T00:00:00");
 	planEnd.setDate(planEnd.getDate() + report.numWeeks * 7);
-	const isComplete = new Date() >= planEnd;
+	const isComplete = new Date(`${await getUserToday()}T00:00:00`) >= planEnd;
 	const bestWeek = report.weeklyVolume.reduce((best, week) => week.volume > best.volume ? week : best, report.weeklyVolume[0] ?? { week: 1, volume: 0 });
 	const missedSessions = Math.max(0, report.adherence.scheduled - report.adherence.completed);
 	const planStart = new Date(report.startDate + "T00:00:00");
-	const weekCounts = Array.from({ length: report.numWeeks }, () => 0);
+	const weekCounts = report.weeklyVolume.map(week => week.logged);
 	const weekdayCounts = Array.from({ length: 7 }, () => 0);
 	for (const date of report.loggedDates) {
 		const day = new Date(date + "T00:00:00");
-		const week = Math.floor(differenceInCalendarDays(day, planStart) / 7);
-		if (week >= 0 && week < weekCounts.length) weekCounts[week]++;
 		weekdayCounts[(day.getDay() + 6) % 7]++;
 	}
 	const activeWeeks = weekCounts.filter(count => count > 0).length;
@@ -255,7 +254,7 @@ export default async function PlanReportPage({
 							<GlassCard className="lg:col-span-5 p-5 sm:p-6">
 								<div className="flex items-center gap-3"><div className="rounded-xl bg-brand-primary/10 p-2.5"><BarChart3 className="w-5 h-5 text-brand-primary" /></div><div><h2 className="font-black text-foreground">Your training rhythm</h2><p className="text-xs text-foreground/55 mt-1">Based on days with a workout log</p></div></div>
 								<div className="mt-6 grid grid-cols-2 gap-3">
-									<div className="rounded-2xl bg-foreground/[0.04] p-4"><Target className="w-4 h-4 text-brand-primary mb-3" /><p className="text-2xl font-black tabular-nums">{activeWeeks}<span className="text-sm text-foreground/40"> / {report.numWeeks}</span></p><p className="text-xs text-foreground/60 mt-1">Weeks with a workout</p></div>
+									<div className="rounded-2xl bg-foreground/[0.04] p-4"><Target className="w-4 h-4 text-brand-primary mb-3" /><p className="text-2xl font-black tabular-nums">{activeWeeks}<span className="text-sm text-foreground/40"> / {report.weeklyVolume.length}</span></p><p className="text-xs text-foreground/60 mt-1">Weeks with a workout</p></div>
 									<div className="rounded-2xl bg-foreground/[0.04] p-4"><Layers3 className="w-4 h-4 text-brand-primary mb-3" /><p className="text-2xl font-black tabular-nums">{averageSets}</p><p className="text-xs text-foreground/60 mt-1">Sets per session</p></div>
 								</div>
 								<div className="mt-6"><div className="flex justify-between gap-2 items-baseline"><p className="text-sm font-bold">Days you train</p><p className="text-xs text-foreground/55">{favoriteDays.length ? `Most often: ${favoriteDays.join(", ")}` : "No workouts yet"}</p></div><div className="mt-4 grid grid-cols-7 gap-1.5 sm:gap-2">{["M", "T", "W", "T", "F", "S", "S"].map((day, index) => <div key={index} className="text-center"><div className="h-20 flex items-end justify-center"><div className="w-full max-w-8 rounded-t-lg bg-brand-primary/70" style={{ height: weekdayCounts[index] ? `${Math.max(15, weekdayCounts[index] / maxWeekdayCount * 100)}%` : "3px", opacity: weekdayCounts[index] ? 1 : 0.2 }} /></div><p className="text-xs font-bold text-foreground/60 mt-2">{day}</p><p className="text-xs text-foreground/50 tabular-nums">{weekdayCounts[index]}</p></div>)}</div><p className="text-xs text-foreground/45 mt-4">Number of workout days per weekday during this plan.</p></div>

@@ -1,4 +1,6 @@
-import React from 'react';
+"use client";
+
+import React, { useSyncExternalStore } from 'react';
 import { GlassCard } from '@/components/ui/GlassCard';
 import { WeekScheduleDay } from '@/types/workout';
 import { cn } from '@/lib/utils';
@@ -8,9 +10,17 @@ interface WeekScheduleWidgetProps {
   weekSchedule: WeekScheduleDay[];
 }
 
+const subscribeToDay = (callback: () => void) => {
+  const timer = window.setInterval(callback, 60_000);
+  return () => window.clearInterval(timer);
+};
+const getLocalWeekday = () => new Date().getDay();
+const getServerWeekday = () => -1;
+
 export const WeekScheduleWidget: React.FC<WeekScheduleWidgetProps> = ({
   weekSchedule,
 }) => {
+  const todayWeekday = useSyncExternalStore(subscribeToDay, getLocalWeekday, getServerWeekday);
   const hasActivePlans = weekSchedule.some(day => day.sessions.length > 0);
 
   const getStatusIcon = (status: string) => {
@@ -40,12 +50,7 @@ export const WeekScheduleWidget: React.FC<WeekScheduleWidgetProps> = ({
         ) : (
           <div className="space-y-1">
             {weekSchedule.map((day) => {
-              const isToday = new Date().getDay() === (day.dayOfWeek === 6 ? 0 : day.dayOfWeek + 1);
-              // Wait, the dayIndex in weekSchedule is 0=Mon, 6=Sun.
-              // JS getDay() is 0=Sun, 1=Mon...
-              // So for dayIndex 0 (Mon), JS getDay() is 1.
-              // For dayIndex 6 (Sun), JS getDay() is 0.
-              const isHighlight = isToday; 
+              const isHighlight = todayWeekday === (day.dayOfWeek + 1) % 7;
 
               return (
                 <div key={day.dayOfWeek} className={cn(

@@ -1,5 +1,7 @@
 "use client";
 
+import { toLocalDayString } from "@/lib/day-boundary";
+
 import { useEffect, useState } from "react";
 import { Sun, Dumbbell, ChevronRight } from "lucide-react";
 import { GlassCard } from "@/components/ui/GlassCard";
@@ -57,7 +59,7 @@ export function TomorrowPrompt({ tomorrowPlan, isTodayDone, isRestDay }: Tomorro
         href={`/workout?mode=LIVE_SESSION&date=${(() => {
           const d = new Date();
           d.setDate(d.getDate() + 1);
-          return d.toISOString().split("T")[0];
+          return toLocalDayString(d);
         })()}`}
         className="flex items-center gap-1 px-4 py-2 rounded-xl bg-brand-primary text-black text-[10px] font-black uppercase tracking-widest hover:scale-105 active:scale-95 transition-all"
       >

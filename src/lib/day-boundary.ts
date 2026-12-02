@@ -16,6 +16,9 @@
  * comparisons must use toUTCDayString (UTC), never toDateString (local).
  */
 export function toUTCStartOfDay(input?: string | Date): Date {
+  if (typeof input === "string" && /^\d{4}-\d{2}-\d{2}$/.test(input)) {
+    return new Date(`${input}T00:00:00Z`);
+  }
   const raw = input !== undefined ? new Date(input as string) : new Date();
   const base = isNaN(raw.getTime()) ? new Date() : raw;
   // Local calendar components -> canonical UTC-midnight storage. For a

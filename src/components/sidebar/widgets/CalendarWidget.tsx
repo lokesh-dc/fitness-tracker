@@ -33,7 +33,7 @@ export function CalendarWidget({ initialDates }: CalendarWidgetProps) {
     const days = eachDayOfInterval({ start, end });
     
     // Padding for first day of week
-    const firstDay = getDay(start);
+    const firstDay = (getDay(start) + 6) % 7;
     const padding = Array(firstDay).fill(null);
     
     return [...padding, ...days];
@@ -63,8 +63,8 @@ export function CalendarWidget({ initialDates }: CalendarWidgetProps) {
       </div>
 
       <div className="grid grid-cols-7 gap-1 text-center">
-        {['S', 'M', 'T', 'W', 'T', 'F', 'S'].map(day => (
-          <span key={day} className="text-[8px] font-black text-foreground/20 uppercase pb-1">{day}</span>
+        {['M', 'T', 'W', 'T', 'F', 'S', 'S'].map((day, index) => (
+          <span key={index} className="text-[8px] font-black text-foreground/20 uppercase pb-1">{day}</span>
         ))}
         
         {daysArr.map((day, idx) => {

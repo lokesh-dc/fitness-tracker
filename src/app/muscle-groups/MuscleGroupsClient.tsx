@@ -5,7 +5,7 @@ import { MuscleGroupPageData, ExerciseProgressMap } from "@/types/workout";
 import PageWithSidebar from "@/components/layout/PageWithSidebar";
 import { MuscleGroupGrid } from "@/components/analytics/MuscleGroupGrid";
 import { MuscleGroupSidebar } from "@/components/sidebar/MuscleGroupSidebar";
-import { subDays, isAfter, parseISO, startOfYear, addWeeks } from "date-fns";
+import { subDays, isAfter, parseISO, endOfISOWeek, getISOWeek, getISOWeekYear } from "date-fns";
 import { cn } from "@/lib/utils";
 import { PieChart, TrendingUp, Target, Info, Dumbbell } from "lucide-react";
 import Link from "next/link";
@@ -38,7 +38,7 @@ export default function MuscleGroupsClient({ data }: MuscleGroupsClientProps) {
 			// Filter weeklyData by date
 			const filteredWeeks = mg.weeklyData.filter((wd) => {
 				const [year, week] = wd.week.split("-").map(Number);
-				const weekDate = addWeeks(startOfYear(new Date(year, 0, 1)), week);
+				const weekDate = endOfISOWeek(parseISO(`${year}-W${String(week).padStart(2, "0")}-1`));
 				return isAfter(weekDate, cutoff!) || wd.week === formatWeek(now);
 			});
 
@@ -88,13 +88,7 @@ export default function MuscleGroupsClient({ data }: MuscleGroupsClientProps) {
 	}, [data.muscleGroups, cutoff]);
 
 	function formatWeek(date: Date) {
-		const year = date.getFullYear();
-		const oneJan = new Date(year, 0, 1);
-		const numberOfDays = Math.floor(
-			(date.getTime() - oneJan.getTime()) / (24 * 60 * 60 * 1000),
-		);
-		const week = Math.ceil((date.getDay() + 1 + numberOfDays) / 7);
-		return `${year}-${String(week).padStart(2, "0")}`;
+		return `${getISOWeekYear(date)}-${String(getISOWeek(date)).padStart(2, "0")}`;
 	}
 
 	if (data.muscleGroups.length === 0) {

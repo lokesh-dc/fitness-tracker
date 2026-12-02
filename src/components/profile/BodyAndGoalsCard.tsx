@@ -73,7 +73,8 @@ export function BodyAndGoalsCard({ profile, currentWeight }: BodyAndGoalsCardPro
             </span>
           </div>
           <div className="flex gap-1.5">
-            {DAY_LABELS.map((day, idx) => {
+            {[1, 2, 3, 4, 5, 6, 0].map((idx) => {
+              const day = DAY_LABELS[idx];
               const isSelected = preferredDays.includes(idx);
               return (
                 <div
