@@ -28,6 +28,8 @@ import {
 import { GlassSlider } from "@/components/ui/GlassSlider";
 import { useRouter } from "next/navigation";
 import { cn } from "@/lib/utils";
+import { toLocalDayString } from "@/lib/day-boundary";
+import { MONDAY_FIRST_DAYS, mondayFirstDayOrder } from "@/lib/calendar-week";
 import { savePlanTemplates } from "@/app/actions/plan";
 import { getExerciseHistory } from "@/app/actions/analytics";
 import { VisualMuscleSelector } from "@/components/ui/VisualMuscleSelector";
@@ -124,8 +126,8 @@ export function PlanDesigner({
 	);
 	const [startDate, setStartDate] = useState(
 		duplicateMode
-			? new Date().toISOString().split("T")[0]
-			: initialData?.plan?.startDate || new Date().toISOString().split("T")[0],
+			? toLocalDayString(new Date())
+			: initialData?.plan?.startDate || toLocalDayString(new Date()),
 	);
 	const [numWeeks, setNumWeeks] = useState(initialData?.plan?.numWeeks || 4);
 	const [trainingDays, setTrainingDays] = useState<number[]>(() => {
@@ -143,7 +145,7 @@ export function PlanDesigner({
 			const days = initialData.templates
 				.filter((t) => t.weekNumber === 1 && t.exercises.length > 0)
 				.map((t) => t.dayOfWeek)
-				.sort((a, b) => a - b);
+				.sort(mondayFirstDayOrder);
 			return days[0] ?? 1;
 		}
 		return 1;
@@ -266,7 +268,7 @@ export function PlanDesigner({
 	}
 	const pendingDays = Object.keys(pendingDayCounts)
 		.map(Number)
-		.sort((a, b) => a - b);
+		.sort(mondayFirstDayOrder);
 
 	// Quick date helpers
 	const setDatePreset = (
@@ -274,15 +276,15 @@ export function PlanDesigner({
 	) => {
 		const d = new Date();
 		if (preset === "today") {
-			setStartDate(d.toISOString().split("T")[0]);
+			setStartDate(toLocalDayString(d));
 		} else if (preset === "next-monday") {
 			const day = d.getDay();
 			const diff = (7 - day + 1) % 7 || 7;
 			d.setDate(d.getDate() + diff);
-			setStartDate(d.toISOString().split("T")[0]);
+			setStartDate(toLocalDayString(d));
 		} else if (preset === "first-of-month") {
 			d.setMonth(d.getMonth() + 1, 1);
-			setStartDate(d.toISOString().split("T")[0]);
+			setStartDate(toLocalDayString(d));
 		}
 	};
 
@@ -854,7 +856,8 @@ export function PlanDesigner({
 							Days of the Week
 						</label>
 						<div className="grid grid-cols-1 sm:grid-cols-2 gap-2.5">
-							{DAYS.map((day, idx) => {
+							{MONDAY_FIRST_DAYS.map((idx) => {
+								const day = DAYS[idx];
 								const isTraining = trainingDays.includes(idx);
 								const currentSplit = masterWeekData[idx]?.splitName;
 
@@ -932,7 +935,8 @@ export function PlanDesigner({
 						</div>
 
 						<div className="flex overflow-x-auto pb-1.5 gap-2 no-scrollbar">
-							{DAYS.map((day, idx) => {
+							{MONDAY_FIRST_DAYS.map((idx) => {
+								const day = DAYS[idx];
 								const isTrainingDay = trainingDays.includes(idx);
 								const isSelected = currentDay === idx;
 								const exerciseCount =

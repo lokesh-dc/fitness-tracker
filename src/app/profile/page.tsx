@@ -144,7 +144,7 @@ export default async function ProfilePage() {
 						{/* Subtle version info */}
 						<div className="text-center pt-2">
 							<p className="text-[10px] font-bold text-foreground/30 uppercase tracking-widest">
-								FitTrack Web v1.2 • Sunday-Start Calendar
+								FitTrack Web v1.2 • Monday-Start Calendar
 							</p>
 						</div>
 					</div>

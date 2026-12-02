@@ -13,7 +13,9 @@ import {
   subWeeks,
   parseISO,
 } from "date-fns";
-import { toLocalDayString } from "@/lib/day-boundary";
+import { toLocalDayString, toUTCStartOfDay } from "@/lib/day-boundary";
+import { getUserToday } from "@/lib/user-day";
+import { buildPlanReportData, type ReportLog, type ReportTemplate } from "@/lib/reports/plan-report";
 import { 
   ActivePlanProgress, 
   AdherenceScore, 
@@ -43,9 +45,9 @@ export async function getPlanByDate(date?: string | Date, overrideUserId?: strin
     const db = await getDb();
 
     // Determine the day of the week for the target date
-    const targetDate = date ? new Date(date) : new Date();
-    const targetDateStr = targetDate.toISOString().split("T")[0];
-    const dayOfWeek = targetDate.getDay();
+    const targetDateStr = typeof date === "string" && /^\d{4}-\d{2}-\d{2}$/.test(date) ? date : date ? toLocalDayString(date) : await getUserToday();
+    const targetDate = new Date(`${targetDateStr}T00:00:00Z`);
+    const dayOfWeek = targetDate.getUTCDay();
 
     // 1. Find the active plan for this date
     // Sort by startDate desc to get the most recent one if overlapping
@@ -61,8 +63,8 @@ export async function getPlanByDate(date?: string | Date, overrideUserId?: strin
     if (!activePlan) return null;
 
     // Check if target date is within the plan's duration
-    const startDate = new Date(activePlan.startDate + "T00:00:00");
-    const diffTime = Math.abs(targetDate.getTime() - startDate.getTime());
+    const startDate = new Date(activePlan.startDate + "T00:00:00Z");
+    const diffTime = targetDate.getTime() - startDate.getTime();
     const diffDays = Math.floor(diffTime / (1000 * 60 * 60 * 24));
     const weekIndex = Math.floor(diffDays / 7) + 1;
 
@@ -120,190 +122,19 @@ export async function getPlanReport(planId: string) {
   try {
     const session = await getServerSession(authOptions);
     if (!session?.user) return null;
-    const userId = new ObjectId((session.user as any).id);
-
+    const userId = new ObjectId((session.user as { id: string }).id);
     const db = await getDb();
-    const plan = await db.collection("PlanDocument").findOne({ _id: new ObjectId(planId), userId }) as any;
-    if (!plan) return null;
-
-    const start = new Date(plan.startDate + "T00:00:00");
-    const end = new Date(start);
-    end.setDate(end.getDate() + plan.numWeeks * 7);
-    const lastPlanDay = new Date(end);
-    lastPlanDay.setDate(lastPlanDay.getDate() - 1);
-
-    // Fetch all logs within this period, sorted by date ascending
-    const logs = await db.collection("WorkoutLog").find({
-      userId,
-      date: { $gte: start, $lte: end }
-    }).sort({ date: 1 }).toArray();
-    const totalSessions = logs.length;
-    let totalVolume = 0;
-    let totalSets = 0;
-    let totalReps = 0;
-    const exercisePRs: Record<string, { weight: number, name: string }> = {};
-
-    // Weekly volume buckets (one per plan week)
-    const weeklyVolumes = new Array(plan.numWeeks).fill(0);
-    const DAY_MS = 24 * 60 * 60 * 1000;
-
-    // Session durations
-    const durations: number[] = [];
-
-    logs.forEach(log => {
-      const logDate = new Date(log.date);
-      const weekIdx = Math.floor(
-        (new Date(logDate.getFullYear(), logDate.getMonth(), logDate.getDate()).getTime() -
-          new Date(start.getFullYear(), start.getMonth(), start.getDate()).getTime()) / DAY_MS / 7
-      );
-      log.exercises?.forEach((ex: any) => {
-        if (ex.isSkipped) return;
-        ex.sets?.forEach((set: any) => {
-          const w = Number(set.weight) || 0;
-          const r = Number(set.reps) || 0;
-          totalVolume += w * r;
-          totalSets += 1;
-          totalReps += r;
-          if (weekIdx >= 0 && weekIdx < plan.numWeeks) {
-            weeklyVolumes[weekIdx] += w * r;
-          }
-          if (!exercisePRs[ex.exerciseId] || w > exercisePRs[ex.exerciseId].weight) {
-            exercisePRs[ex.exerciseId] = { weight: w, name: ex.name };
-          }
-        });
-      });
-      if (log.durationSeconds && log.durationSeconds > 0) {
-        durations.push(log.durationSeconds);
-      } else if (log.startedAt && log.completedAt) {
-        const diff = (new Date(log.completedAt).getTime() - new Date(log.startedAt).getTime()) / 1000;
-        if (diff > 0) durations.push(diff);
-      }
-    });
-
-    const avgDurationMinutes = durations.length > 0
-      ? Math.round(durations.reduce((a, b) => a + b, 0) / durations.length / 60)
-      : null;
-
-    const bodyWeightSeries = logs
-      .filter(l => l.bodyWeight)
-      .map(l => ({
-        date: new Date(l.date).toISOString().split("T")[0],
-        bodyWeight: l.bodyWeight as number,
-      }));
-
-    const bodyWeights = bodyWeightSeries.map(b => b.bodyWeight);
-    const weightChange = bodyWeights.length > 1
-      ? (bodyWeights[bodyWeights.length - 1] - bodyWeights[0])
-      : 0;
-
-    // Unique sorted logged dates for streaks & adherence
-    const loggedDates = Array.from(new Set(logs.map(l => new Date(l.date).toISOString().split('T')[0]))).sort();
-
-    // Streaks: consecutive-day runs within the logged dates
-    let longestStreak = 0;
-    let runStreak = 0;
-    let prevDate: Date | null = null;
-    loggedDates.forEach(ds => {
-      const d = new Date(ds + "T00:00:00");
-      if (prevDate && Math.round((d.getTime() - prevDate.getTime()) / DAY_MS) === 1) {
-        runStreak += 1;
-      } else {
-        runStreak = 1;
-      }
-      longestStreak = Math.max(longestStreak, runStreak);
-      prevDate = d;
-    });
-
-    // Fetch templates to find training days (only days with exercises)
-    const templates = await db.collection("WorkoutTemplate").find({
-      planId: planId,
-      userId,
-      "exercises.0": { $exists: true }
-    }).toArray();
-
-    const trainingDays = Array.from(new Set(templates.map(t => t.dayOfWeek)));
-
-    // Adherence: scheduled sessions up to today (or plan end, whichever is earlier)
-    const today = new Date();
-    const todayMidnight = new Date(today.getFullYear(), today.getMonth(), today.getDate());
-    const adherenceCutoff = todayMidnight < lastPlanDay ? todayMidnight : lastPlanDay;
-    let scheduledSessions = 0;
-    if (trainingDays.length > 0) {
-      for (let d = new Date(start); d <= adherenceCutoff; d.setDate(d.getDate() + 1)) {
-        if (trainingDays.includes(d.getDay())) scheduledSessions += 1;
-      }
-    }
-    const adherencePercent = scheduledSessions > 0
-      ? Math.min(100, Math.round((totalSessions / scheduledSessions) * 100))
-      : 0;
-
-    // Muscle split within the plan window
-    const musclePipeline = [
-      { $match: { userId, date: { $gte: start, $lte: end } } },
-      { $unwind: "$exercises" },
-      { $match: { "exercises.isSkipped": { $ne: true } } },
-      { $unwind: "$exercises.sets" },
-      {
-        // Numeric guard: $gt only matches same BSON type, excluding string values
-        $match: {
-          "exercises.sets.weight": { $gt: 0 },
-          "exercises.sets.reps": { $gt: 0 },
-        },
-      },
-      {
-        $lookup: {
-          from: "Exercises",
-          localField: "exercises.name",
-          foreignField: "name",
-          as: "exerciseDetails",
-        },
-      },
-      { $unwind: { path: "$exerciseDetails", preserveNullAndEmptyArrays: true } },
-      {
-        $group: {
-          _id: "$exerciseDetails.muscleGroup",
-          totalVolume: {
-            $sum: { $multiply: ["$exercises.sets.weight", "$exercises.sets.reps"] },
-          },
-        },
-      },
-      { $sort: { totalVolume: -1 } },
-      { $limit: 5 },
-    ];
-    const muscleResults = await db.collection("WorkoutLog").aggregate(musclePipeline).toArray();
-    const muscleGrandTotal = muscleResults.reduce((acc, r) => acc + r.totalVolume, 0);
-    const muscleSplit = muscleResults
-      .filter(r => r._id)
-      .map(r => ({
-        muscleGroup: r._id as string,
-        totalVolume: Math.round(r.totalVolume),
-        percentageOfTotal: muscleGrandTotal > 0 ? Math.round((r.totalVolume / muscleGrandTotal) * 100) : 0,
-      }));
-
-    return {
-      planName: plan.name,
-      startDate: plan.startDate,
-      numWeeks: plan.numWeeks,
-      totalSessions,
-      totalVolume,
-      totalSets,
-      totalReps,
-      avgDurationMinutes,
-      sessionsPerWeek: plan.numWeeks > 0 ? Number((totalSessions / plan.numWeeks).toFixed(1)) : 0,
-      longestStreak,
-      adherence: {
-        completed: totalSessions,
-        scheduled: scheduledSessions,
-        percent: adherencePercent,
-      },
-      weeklyVolume: weeklyVolumes.map((volume, i) => ({ week: i + 1, volume })),
-      topPRs: Object.values(exercisePRs).sort((a, b) => b.weight - a.weight).slice(0, 5),
-      weightChange,
-      bodyWeightSeries,
-      loggedDates,
-      trainingDays,
-      muscleSplit,
-    };
+    const plan = await db.collection("PlanDocument").findOne({ _id: new ObjectId(planId), userId });
+    if (!plan || !plan.startDate || !Number.isInteger(plan.numWeeks) || plan.numWeeks < 1) return null;
+    const start = new Date(`${plan.startDate}T00:00:00Z`);
+    const end = new Date(start.getTime() + plan.numWeeks * 7 * 86400000);
+    const [logs, templates, definitions] = await Promise.all([
+      db.collection("WorkoutLog").find({ userId, date: { $gte: start, $lt: end } }).sort({ date: 1 }).toArray(),
+      db.collection("WorkoutTemplate").find({ planId, userId }).toArray(),
+      db.collection("Exercises").find({}, { projection: { name: 1, muscleGroup: 1 } }).toArray(),
+    ]);
+    const data = buildPlanReportData(plan.startDate, plan.numWeeks, logs as unknown as ReportLog[], templates as unknown as ReportTemplate[], definitions.map(def => ({ id: String(def._id), name: String(def.name || ""), muscleGroup: def.muscleGroup as string | undefined })), await getUserToday());
+    return { planName: plan.name as string | undefined, startDate: plan.startDate as string, numWeeks: plan.numWeeks as number, ...data };
   } catch (error) {
     console.error("Error generating plan report:", error);
     return null;
@@ -578,7 +409,7 @@ export async function getPlanSidebarData(planId: string, userId: string) {
     const currentWeek = Math.max(1, Math.floor(diffDays / 7) + 1);
 
     const logs = await db.collection("WorkoutLog")
-      .find({ userId: new ObjectId(userId), date: { $gte: start, $lte: end } })
+      .find({ userId: new ObjectId(userId), date: { $gte: start, $lt: end } })
       .sort({ date: 1 })
       .toArray();
 
@@ -757,7 +588,7 @@ export async function getReminderData() {
 export async function getActivePlansSummary(userId: string): Promise<ActivePlanProgress[]> {
   try {
     const db = await getDb();
-    const now = new Date();
+    const now = parseISO(await getUserToday());
     
     // Mon-Sun range
     const weekStart = startOfWeek(now, { weekStartsOn: 1 });
@@ -781,12 +612,11 @@ export async function getActivePlansSummary(userId: string): Promise<ActivePlanP
     const [logsThisWeek, allTemplates] = await Promise.all([
       db.collection("WorkoutLog").find({
         userId: new ObjectId(userId),
-        date: { $gte: weekStart, $lte: weekEnd }
+        date: { $gte: toUTCStartOfDay(toLocalDayString(weekStart)), $lt: toUTCStartOfDay(toLocalDayString(addDays(weekEnd, 1))) }
       }).project({ date: 1, exercises: 1 }).toArray(),
       db.collection("WorkoutTemplate").find({
         planId: { $in: planIds },
         userId: new ObjectId(userId),
-        "exercises.0": { $exists: true }
       }).toArray()
     ]);
 
@@ -807,7 +637,7 @@ export async function getActivePlansSummary(userId: string): Promise<ActivePlanP
 
       for (let i = 0; i < 7; i++) {
         const dayDate = addDays(weekStart, i);
-        const dayDateStr = dayDate.toISOString().split('T')[0];
+        const dayDateStr = toLocalDayString(dayDate);
         
         if (dayDate >= planStart && dayDate <= planEnd) {
           const systemDay = dayDate.getDay();
@@ -815,10 +645,9 @@ export async function getActivePlansSummary(userId: string): Promise<ActivePlanP
           const currentWeekIndex = Math.floor(diffInDays / 7) + 1;
 
           // Find templates for THIS week or fall back to week 1 if none for this week
-          const hasSpecificWeekTemplates = planTemplates.some(t => t.dayOfWeek === systemDay && t.weekNumber === currentWeekIndex);
-          const hasWeek1Templates = planTemplates.some(t => t.dayOfWeek === systemDay && t.weekNumber === 1);
-          
-          if (hasSpecificWeekTemplates || hasWeek1Templates) {
+          const selectedTemplate = planTemplates.find(t => t.dayOfWeek === systemDay && t.weekNumber === currentWeekIndex) ?? planTemplates.find(t => t.dayOfWeek === systemDay && t.weekNumber === 1);
+
+          if (selectedTemplate?.exercises?.length) {
             plannedCount++;
             if (loggedDates.has(dayDateStr)) completedCount++;
           }
@@ -853,7 +682,7 @@ export async function getPlanAdherenceScore(userId: string): Promise<AdherenceSc
     }).toArray();
 
     // Filter to find plans that were active at some point in the last 8 weeks
-    const now = new Date();
+    const now = parseISO(await getUserToday());
     const eightWeeksAgo = subWeeks(now, 8);
     const plansWithHistory = activePlans.filter(plan => {
         const planStart = parseISO(plan.startDate);
@@ -880,7 +709,6 @@ export async function getPlanAdherenceScore(userId: string): Promise<AdherenceSc
       db.collection("WorkoutTemplate").find({
         planId: { $in: planIds },
         userId: new ObjectId(userId),
-        "exercises.0": { $exists: true }
       }).toArray()
     ]);
 
@@ -906,10 +734,9 @@ export async function getPlanAdherenceScore(userId: string): Promise<AdherenceSc
             const diffInDays = Math.floor((d.getTime() - planStart.getTime()) / (1000 * 60 * 60 * 24));
             const currentWeekIndex = Math.floor(diffInDays / 7) + 1;
 
-            const hasSpecificWeekTemplates = planTemplates.some(t => t.dayOfWeek === systemDay && t.weekNumber === currentWeekIndex);
-            const hasWeek1Templates = planTemplates.some(t => t.dayOfWeek === systemDay && t.weekNumber === 1);
+            const selectedTemplate = planTemplates.find(t => t.dayOfWeek === systemDay && t.weekNumber === currentWeekIndex) ?? planTemplates.find(t => t.dayOfWeek === systemDay && t.weekNumber === 1);
 
-            if (hasSpecificWeekTemplates || hasWeek1Templates) {
+            if (selectedTemplate?.exercises?.length) {
               total++;
             }
           }
@@ -944,7 +771,7 @@ export async function getPlanAdherenceScore(userId: string): Promise<AdherenceSc
 export async function getWeekPlanSchedule(userId: string): Promise<WeekScheduleDay[]> {
   try {
     const db = await getDb();
-    const now = new Date();
+    const now = parseISO(await getUserToday());
     const weekStart = startOfWeek(now, { weekStartsOn: 1 });
     const weekEnd = endOfWeek(now, { weekStartsOn: 1 });
 
@@ -959,12 +786,11 @@ export async function getWeekPlanSchedule(userId: string): Promise<WeekScheduleD
     const [logsThisWeek, allTemplates] = await Promise.all([
       db.collection("WorkoutLog").find({
         userId: new ObjectId(userId),
-        date: { $gte: weekStart, $lte: weekEnd }
+        date: { $gte: toUTCStartOfDay(toLocalDayString(weekStart)), $lt: toUTCStartOfDay(toLocalDayString(addDays(weekEnd, 1))) }
       }).project({ date: 1, exercises: 1 }).toArray(),
       db.collection("WorkoutTemplate").find({
         planId: { $in: planIds },
         userId: new ObjectId(userId),
-        "exercises.0": { $exists: true }
       }).toArray()
     ]);
 
@@ -976,11 +802,11 @@ export async function getWeekPlanSchedule(userId: string): Promise<WeekScheduleD
 
     const schedule = [0, 1, 2, 3, 4, 5, 6].map((dayIndex) => {
       const dayDate = addDays(weekStart, dayIndex);
-      const dayDateStr = dayDate.toISOString().split('T')[0];
+      const dayDateStr = toLocalDayString(dayDate);
       const dayLabel = ['Mon', 'Tue', 'Wed', 'Thu', 'Fri', 'Sat', 'Sun'][dayIndex];
       const systemDay = dayDate.getDay();
       const isLogged = loggedDates.has(dayDateStr);
-      const isToday = isSameDay(dayDate, now);
+      const isToday = toLocalDayString(dayDate) === toLocalDayString(now);
       const isPast = dayDate < now && !isToday;
 
       const sessions: any[] = [];
@@ -1006,7 +832,7 @@ export async function getWeekPlanSchedule(userId: string): Promise<WeekScheduleD
             templateToUse = planTemplates.find(t => t.weekNumber === 1);
           }
 
-          if (templateToUse) {
+          if (templateToUse?.exercises?.length) {
             sessions.push({
               planName: plan.name || "Plan",
               workoutName: templateToUse.splitName || "Workout",

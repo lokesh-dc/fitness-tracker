@@ -443,8 +443,8 @@ export default function OnboardingFlow({ initialData }: OnboardingFlowProps) {
 														</span>
 													</div>
 													<div className="flex justify-between gap-2">
-														{["S", "M", "T", "W", "T", "F", "S"].map(
-															(day, idx) => (
+														{["M", "T", "W", "T", "F", "S", "S"].map(
+															(day, index) => { const idx = (index + 1) % 7; return (
 																<button
 																	key={`${day}-${idx}`}
 																	onClick={() => toggleDay(idx)}
@@ -456,7 +456,7 @@ export default function OnboardingFlow({ initialData }: OnboardingFlowProps) {
 																	)}>
 																	{day}
 																</button>
-															),
+															); },
 														)}
 													</div>
 												</div>

@@ -1860,7 +1860,7 @@ async function fetchMuscleGroupSummaries(userId: ObjectId): Promise<MuscleGroupS
           weeklySparklines: [
             {
               $addFields: {
-                week: { $dateToString: { format: "%Y-%U", date: "$date" } }
+                week: { $dateToString: { format: "%G-%V", date: "$date" } }
               }
             },
             {

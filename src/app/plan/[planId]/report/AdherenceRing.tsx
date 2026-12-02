@@ -41,8 +41,8 @@ export function AdherenceRing({ percent, completed, scheduled }: AdherenceRingPr
 			</svg>
 			<div className="absolute inset-0 flex flex-col items-center justify-center">
 				<p className="text-4xl font-black text-foreground tabular-nums leading-none">
-					{clamped}
-					<span className="text-lg font-black text-foreground/40">%</span>
+					{scheduled > 0 ? clamped : "—"}
+					{scheduled > 0 && <span className="text-lg font-black text-foreground/40">%</span>}
 				</p>
 				<p className="text-[9px] font-black text-foreground/40 uppercase tracking-widest mt-1.5">
 					Adherence

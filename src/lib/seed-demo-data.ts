@@ -11,6 +11,7 @@ export async function seedDemoData() {
   console.log("Cleaning old demo data...");
   await db.collection("users").deleteOne({ _id: userId });
   await db.collection("WorkoutLog").deleteMany({ userId });
+  await db.collection("SleepLog").deleteMany({ userId });
   await db.collection("ExerciseRecords").deleteMany({ userId });
   await db.collection("PlanDocument").deleteMany({ userId });
   await db.collection("WorkoutTemplate").deleteMany({ userId });
