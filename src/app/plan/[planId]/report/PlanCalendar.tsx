@@ -1,161 +1,59 @@
 "use client";
 
-import {
-	format,
-	addDays,
-	startOfWeek,
-	endOfWeek,
-	eachDayOfInterval,
-	isSameDay,
-	isWithinInterval,
-	startOfMonth,
-	endOfMonth,
-	isSameMonth,
-	isBefore,
-	startOfDay,
-} from "date-fns";
+import { useState } from "react";
+import { addDays, addMonths, eachDayOfInterval, endOfMonth, endOfWeek, format, isBefore, isSameDay, startOfDay, startOfMonth, startOfWeek } from "date-fns";
+import { ChevronLeft, ChevronRight } from "lucide-react";
 import { cn } from "@/lib/utils";
 import { GlassCard } from "@/components/ui/GlassCard";
 
 interface PlanCalendarProps {
-	startDate: string;
-	numWeeks: number;
-	loggedDates: string[];
-	trainingDays: number[];
+ startDate: string;
+ numWeeks: number;
+ loggedDates: string[];
+ scheduledDates: string[];
 }
 
-export function PlanCalendar({
-	startDate,
-	numWeeks,
-	loggedDates,
-	trainingDays,
-}: PlanCalendarProps) {
-	const start = new Date(startDate + "T00:00:00");
-	const end = addDays(start, numWeeks * 7 - 1);
+export function PlanCalendar({ startDate, numWeeks, loggedDates, scheduledDates }: PlanCalendarProps) {
+ const start = new Date(startDate + "T00:00:00");
+ const end = addDays(start, numWeeks * 7 - 1);
+ const today = startOfDay(new Date());
+ const initial = today < start ? start : today > end ? end : today;
+ const [month, setMonth] = useState(() => startOfMonth(initial));
+ const days = eachDayOfInterval({ start: startOfWeek(startOfMonth(month), { weekStartsOn: 1 }), end: endOfWeek(endOfMonth(month), { weekStartsOn: 1 }) });
+ const logged = new Set(loggedDates);
+ const scheduledSet = new Set(scheduledDates);
+ const canPrev = month > startOfMonth(start);
+ const canNext = month < startOfMonth(end);
 
-	// We want to show a continuous calendar from start to end
-	const days = eachDayOfInterval({ start, end });
-
-	// Group days by week for a better grid layout, or just a large grid
-	// Let's do a continuous grid but padded to the first day of the week
-	const calendarStart = startOfWeek(start, { weekStartsOn: 1 }); // Monday
-	const calendarEnd = endOfWeek(end, { weekStartsOn: 1 });
-
-	const allCalendarDays = eachDayOfInterval({
-		start: calendarStart,
-		end: calendarEnd,
-	});
-
-	const isLogged = (date: Date) => {
-		const dateStr = format(date, "yyyy-MM-dd");
-		return loggedDates.includes(dateStr);
-	};
-
-	const isWithinPlan = (date: Date) => {
-		return isWithinInterval(date, { start, end });
-	};
-
-	return (
-		<section className="space-y-4 glass-card">
-			<div className="flex flex-col gap-2 justify-between px-1">
-				<h2 className="text-sm font-black text-foreground uppercase tracking-widest">
-					Training Consistency
-				</h2>
-				<div className="flex items-center space-x-4">
-					<div className="flex items-center space-x-1.5">
-						<div className="w-2.5 h-2.5 rounded-sm bg-brand-primary shadow-[0_0_8px_rgba(249,115,22,0.4)]" />
-						<span className="text-[10px] font-black text-foreground/40 uppercase tracking-tight">
-							Logged
-						</span>
-					</div>
-					<div className="flex items-center space-x-1.5">
-						<div className="w-2.5 h-2.5 rounded-sm bg-rose-500/20 border border-rose-500/30" />
-						<span className="text-[10px] font-black text-foreground/40 uppercase tracking-tight">
-							Missed
-						</span>
-					</div>
-					<div className="flex items-center space-x-1.5">
-						<div className="w-2.5 h-2.5 rounded-sm bg-foreground/5 border border-foreground/10" />
-						<span className="text-[10px] font-black text-foreground/40 uppercase tracking-tight">
-							Rest
-						</span>
-					</div>
-				</div>
-			</div>
-
-			<GlassCard className="p-6">
-				<div className="grid grid-cols-7 gap-2 mb-8">
-					{["Mon", "Tue", "Wed", "Thu", "Fri", "Sat", "Sun"].map((day, i) => (
-						<div
-							key={i}
-							className="text-center text-[9px] font-black text-foreground/20 uppercase tracking-tighter">
-							{day}
-						</div>
-					))}
-				</div>
-
-				<div className="grid grid-cols-7 gap-3">
-					{allCalendarDays.map((date, i) => {
-						const inPlan = isWithinPlan(date);
-						const isToday = isSameDay(date, new Date());
-						const isFirstOfMonth = date.getDate() === 1 || i === 0;
-						const isPast = isBefore(date, startOfDay(new Date()));
-						const isTrainingDay = trainingDays.includes(date.getDay());
-
-						const hasLogged = isLogged(date);
-						const isMissed = inPlan && !hasLogged && isTrainingDay && isPast;
-						const isRest = inPlan && !hasLogged && !isTrainingDay;
-						const isScheduled = inPlan && !hasLogged && isTrainingDay && !isPast;
-
-						return (
-							<div
-								key={i}
-								className={cn(
-									"aspect-square rounded-sm flex flex-col items-center justify-center relative transition-all duration-300 group",
-									!inPlan && "opacity-0 pointer-events-none",
-									isMissed && "bg-rose-500/10 border border-rose-500/20 hover:bg-rose-500/20",
-									isRest && "bg-foreground/[0.02] border border-foreground/[0.03] hover:bg-foreground/[0.05]",
-									isScheduled && "bg-foreground/[0.05] border border-foreground/[0.1] hover:bg-foreground/[0.08]",
-									hasLogged && "bg-emerald-500 border border-emerald-400 shadow-[0_5px_15px_rgba(16,185,129,0.2)] hover:scale-110 z-10",
-								)}>
-								{inPlan && isFirstOfMonth && (
-									<span className="absolute -top-4 left-0 text-[8px] font-black text-foreground/30 uppercase whitespace-nowrap">
-										{format(date, "MMM")}
-									</span>
-								)}
-
-								<span
-									className={cn(
-										"text-[10px] font-black",
-										hasLogged ? "text-white" : "text-foreground/40",
-									)}>
-									{format(date, "d")}
-								</span>
-
-								{isRest && (
-									<span className="text-[6px] font-black text-foreground/20 uppercase tracking-tighter mt-0.5">
-										Rest
-									</span>
-								)}
-								{isScheduled && !isToday && (
-									<span className="text-[6px] font-black text-emerald-500/40 uppercase tracking-tighter mt-0.5">
-										Lift
-									</span>
-								)}
-
-								{isToday && inPlan && (
-									<div
-										className={cn(
-											"absolute bottom-1 w-1 h-1 rounded-full",
-											hasLogged ? "bg-white" : "bg-emerald-500",
-										)}
-									/>
-								)}
-							</div>
-						);
-					})}
-				</div>
-			</GlassCard>
-		</section>
-	);
+ return (
+  <GlassCard className="p-5 sm:p-6">
+   <div className="flex flex-wrap items-start justify-between gap-3 mb-5">
+    <div><h2 className="text-base font-black text-foreground">Training calendar</h2><p className="text-xs text-foreground/60 mt-1">Your plan, one day at a time</p></div>
+    <div className="flex items-center gap-1">
+     <button type="button" onClick={() => setMonth(addMonths(month, -1))} disabled={!canPrev} aria-label="Previous month" className="p-2 rounded-lg hover:bg-foreground/10 disabled:opacity-25"><ChevronLeft className="w-4 h-4" /></button>
+     <span className="text-sm font-bold min-w-28 text-center" aria-live="polite">{format(month, "MMMM yyyy")}</span>
+     <button type="button" onClick={() => setMonth(addMonths(month, 1))} disabled={!canNext} aria-label="Next month" className="p-2 rounded-lg hover:bg-foreground/10 disabled:opacity-25"><ChevronRight className="w-4 h-4" /></button>
+    </div>
+   </div>
+   <div className="grid grid-cols-7 gap-1.5 sm:gap-2 mb-2">
+    {["Mon", "Tue", "Wed", "Thu", "Fri", "Sat", "Sun"].map(day => <div key={day} className="text-center text-[11px] font-bold text-foreground/60 py-1">{day}</div>)}
+   </div>
+   <div className="grid grid-cols-7 gap-1.5 sm:gap-2">
+    {days.map(date => {
+     const inMonth = date.getMonth() === month.getMonth();
+     const inPlan = date >= start && date <= end;
+     const hasLog = inPlan && logged.has(format(date, "yyyy-MM-dd"));
+     const scheduled = scheduledSet.has(format(date, "yyyy-MM-dd"));
+     const missed = inPlan && !hasLog && scheduled && isBefore(date, today);
+     const upcoming = inPlan && !hasLog && scheduled && !isBefore(date, today);
+     const status = hasLog ? "Logged" : missed ? "Missed" : upcoming ? "Scheduled" : "Rest";
+     return <div key={date.toISOString()} aria-label={`${format(date, "EEEE, d MMMM yyyy")}: ${inPlan && inMonth ? status : "Outside plan"}`} title={`${format(date, "d MMM")}: ${inPlan && inMonth ? status : "Outside plan"}`} className={cn("aspect-square rounded-xl flex flex-col items-center justify-center border text-sm font-bold relative", (!inPlan || !inMonth) && "opacity-20 border-transparent", inPlan && inMonth && !hasLog && !missed && !upcoming && "bg-foreground/[0.03] border-foreground/10 text-foreground/60", inMonth && hasLog && "bg-emerald-500/20 border-emerald-500/50 text-emerald-600 dark:text-emerald-300", inMonth && missed && "bg-rose-500/10 border-rose-500/40 text-rose-600 dark:text-rose-300", inMonth && upcoming && "bg-brand-primary/10 border-brand-primary/40 text-foreground", isSameDay(date, today) && inPlan && inMonth && "ring-2 ring-brand-primary ring-offset-2 ring-offset-background")}>{format(date, "d")}<span className="sr-only">{status}</span>{inPlan && inMonth && (hasLog || missed || upcoming) && <span aria-hidden="true" className="text-[9px] leading-none mt-1">{hasLog ? "✓" : missed ? "–" : "•"}</span>}</div>;
+    })}
+   </div>
+   <div className="flex flex-wrap gap-x-4 gap-y-2 mt-5 text-xs font-medium text-foreground/70">
+    {[ ["bg-emerald-500", "Logged"], ["bg-rose-500", "Missed"], ["bg-brand-primary", "Scheduled"], ["bg-foreground/30", "Rest"] ].map(([color, label]) => <span key={label} className="flex items-center gap-1.5"><span className={cn("w-2.5 h-2.5 rounded-sm", color)} />{label}</span>)}
+   </div>
+   <p className="text-xs text-foreground/50 mt-3">Missed means a scheduled day before today without a log.</p>
+  </GlassCard>
+ );
 }

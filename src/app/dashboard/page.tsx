@@ -2,6 +2,7 @@ import { getPlanByDate, getActivePlanInfo } from "../actions/plan";
 import { getTodayWorkoutLog, getThisWeekWeightData } from "../actions/logs";
 import { getUserSettings } from "../actions/user";
 import { DEFAULT_USER_SETTINGS } from "@/types/user-settings";
+import { SleepTracker } from "@/components/dashboard/SleepTracker";
 import { DailyWeightPrompt } from "@/components/dashboard/DailyWeightPrompt";
 import { WeightTimelineWidget } from "@/components/dashboard/WeightTimelineWidget";
 import { AnalyticsSummaryWidget } from "@/components/dashboard/AnalyticsSummaryWidget";
@@ -315,6 +316,8 @@ export default async function DashboardPage() {
 						)}
 
 						<NotificationPrompt />
+
+						<SleepTracker />
 
 						{/* ── Daily Weight Prompt (promoted when pre-workout prompt is toggled off) ── */}
 						<DailyWeightPrompt
