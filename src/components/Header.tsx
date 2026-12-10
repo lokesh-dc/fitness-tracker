@@ -1,6 +1,7 @@
 "use client";
 
 import { ThemeToggle } from "@/components/ThemeToggle";
+import { MobileNavigationMenu } from "@/components/Navigation";
 import { usePathname, useRouter } from "next/navigation";
 import Link from "next/link";
 import { ChevronLeft } from "lucide-react";
@@ -20,7 +21,7 @@ export function Header({ title, subtitle, showBack, backHref, avatarUrl: customA
 	const router = useRouter();
 	const { data: session } = useSession();
 	const showProfile = !pathname.startsWith("/profile");
-	const userGender = (session?.user as any)?.gender;
+	const userGender = (session?.user as { gender?: string } | undefined)?.gender;
 	const avatarUrl = customAvatarUrl || getUserAvatarUrl(userGender);
 
 	const handleBack = (e: React.MouseEvent) => {
@@ -35,8 +36,9 @@ export function Header({ title, subtitle, showBack, backHref, avatarUrl: customA
 	};
 
 	return (
-		<header className="fixed top-0 left-0 md:left-20 right-0 z-40 px-5 py-3.5 md:py-4 flex justify-between items-center bg-background/85 backdrop-blur-2xl border-b border-foreground/[0.04]">
-			<div className="flex items-center space-x-3 min-w-0">
+		<header className="fixed top-0 left-0 right-0 z-40 flex items-center justify-between gap-2 border-b border-foreground/[0.04] bg-background/85 px-3 py-3.5 backdrop-blur-2xl md:left-20 md:px-5 md:py-4">
+			<div className="flex min-w-0 items-center gap-2 md:gap-3">
+				<MobileNavigationMenu />
 				{showBack && (
 					<Link
 						href={backHref || "/dashboard"}
@@ -59,12 +61,12 @@ export function Header({ title, subtitle, showBack, backHref, avatarUrl: customA
 					)}
 				</div>
 			</div>
-			<div className="flex items-center space-x-3 shrink-0">
+			<div className="flex shrink-0 items-center gap-2 max-md:[&>*]:size-10 md:gap-3">
 				<ThemeToggle />
 				{showProfile && (
 					<Link
 						href="/profile"
-						className="glass-button w-12 h-12 rounded-2xl border-foreground/10 overflow-hidden block hover:scale-105 active:scale-95 transition-transform">
+						className="glass-button size-12 overflow-hidden rounded-2xl border-foreground/10 transition-transform hover:scale-105 active:scale-95">
 						<img
 							src={avatarUrl}
 							alt="User Profile"

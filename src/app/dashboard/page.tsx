@@ -1,5 +1,6 @@
 import { getPlanByDate, getActivePlanInfo } from "../actions/plan";
 import { getTodayWorkoutLog, getThisWeekWeightData } from "../actions/logs";
+import { getWorkoutCalendar } from "../actions/workout-calendar";
 import { getUserSettings } from "../actions/user";
 import { DEFAULT_USER_SETTINGS } from "@/types/user-settings";
 import { SleepTracker } from "@/components/dashboard/SleepTracker";
@@ -25,10 +26,10 @@ import { Header } from "@/components/Header";
 import PageWithSidebar from "@/components/layout/PageWithSidebar";
 import { HomeSidebar } from "@/components/sidebar/HomeSidebar";
 import { MobileWidgetStrip } from "@/components/sidebar/MobileWidgetStrip";
+import { CalendarWidget } from "@/components/sidebar/widgets/CalendarWidget";
 import { NotificationPrompt } from "@/components/NotificationPrompt";
 import {
 	getStreakData,
-	getMonthWorkoutDates,
 	getWeekSnapshot,
 	getNextPlannedWorkout,
 	getTomorrowPlanDetail,
@@ -88,7 +89,7 @@ export default async function DashboardPage() {
 		activePlanInfo,
 		todayWorkoutLog,
 		streakData,
-		monthDates,
+		workoutCalendar,
 		weekSnapshot,
 		nextWorkout,
 		randomQuote,
@@ -110,9 +111,7 @@ export default async function DashboardPage() {
 			longestStreak: 0,
 			lastWorkoutDate: null,
 		})),
-		getMonthWorkoutDates(new Date().getFullYear(), new Date().getMonth()).catch(
-			() => [],
-		),
+		getWorkoutCalendar().catch(() => null),
 		getWeekSnapshot().catch(() => ({
 			sessionsCompleted: 0,
 			sessionsPlanned: 0,
@@ -179,6 +178,7 @@ export default async function DashboardPage() {
 		typeof todayWeightEntry?.weight === "number" ? todayWeightEntry.weight : null;
 	const todayDateStr =
 		todayWeightEntry?.dateStr || format(today, "yyyy-MM-dd");
+	const workoutsThisMonth = Object.values(workoutCalendar?.days ?? {}).filter((status) => status === "logged").length;
 
 	return (
 		<div className="flex flex-col">
@@ -192,7 +192,8 @@ export default async function DashboardPage() {
 					sidebar={
 						<HomeSidebar
 							streakData={streakData}
-							monthDates={monthDates}
+							workoutCalendar={workoutCalendar}
+							todayDateStr={todayDateStr}
 							weekSnapshot={weekSnapshot}
 							nextWorkout={nextWorkout}
 							isFirstWorkoutUser={isFirstWorkoutUser}
@@ -203,7 +204,7 @@ export default async function DashboardPage() {
 						<div className="lg:hidden">
 							<MobileWidgetStrip
 								streak={streakData?.currentStreak || 0}
-								workoutsThisMonth={monthDates.length}
+								workoutsThisMonth={workoutsThisMonth}
 								sessionsDone={`${weekSnapshot?.sessionsCompleted || 0}/${weekSnapshot?.sessionsPlanned || "?"}`}
 								nextWorkout={nextWorkout?.name || "No Plan"}
 							/>
@@ -316,6 +317,10 @@ export default async function DashboardPage() {
 						)}
 
 						<NotificationPrompt />
+
+						<div className="lg:hidden">
+							<CalendarWidget initialCalendar={workoutCalendar} initialToday={todayDateStr} />
+						</div>
 
 						<SleepTracker />
 

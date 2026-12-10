@@ -33,6 +33,12 @@ import {
 } from "@/lib/day-boundary";
 import { MUSCLES, SECONDARY_WEIGHT } from "@/lib/muscles";
 import { recoveryForMuscle } from "@/lib/recovery";
+import {
+  EXERCISE_IMPROVEMENT_WINDOW_DAYS,
+  getExerciseProgressWindow,
+  rankExerciseImprovements,
+  type ExerciseProgressAgg,
+} from "@/lib/exercise-improvement";
 
 export async function getHighestWeightPR(exerciseName: string): Promise<{ weight: number; reps: number }> {
   try {
@@ -380,6 +386,91 @@ function calculateOneRM(weight: number, reps: number): number {
   return Math.round(weight * (1 + reps / 30) * 10) / 10;
 }
 
+async function getWeightedExerciseProgress(userId: ObjectId) {
+  const db = await getDb();
+
+  const pipeline = [
+    { $match: { userId } },
+    { $unwind: "$exercises" },
+    { $match: { "exercises.isSkipped": { $ne: true }, "exercises.isDone": { $ne: false } } },
+    {
+      $lookup: {
+        from: "Exercises",
+        localField: "exercises.name",
+        foreignField: "name",
+        as: "exerciseDetails",
+      },
+    },
+    { $unwind: { path: "$exerciseDetails", preserveNullAndEmptyArrays: true } },
+    { $unwind: "$exercises.sets" },
+    {
+      $match: {
+        "exercises.sets.weight": { $gt: 0 },
+        "exercises.sets.reps": { $gt: 0 },
+      },
+    },
+    {
+      $addFields: {
+        _setOneRM: {
+          $add: [
+            "$exercises.sets.weight",
+            {
+              $multiply: [
+                "$exercises.sets.weight",
+                { $divide: ["$exercises.sets.reps", 30] },
+              ],
+            },
+          ],
+        },
+      },
+    },
+    {
+      $group: {
+        _id: { name: "$exercises.name", date: "$date" },
+        muscleGroup: { $first: { $ifNull: ["$exerciseDetails.muscleGroup", "Other"] } },
+        sessionBestOneRM: { $max: "$_setOneRM" },
+        sessionMaxWeight: { $max: "$exercises.sets.weight" },
+        totalSets: { $sum: 1 },
+      },
+    },
+    { $sort: { "_id.date": 1 } },
+    {
+      $group: {
+        _id: "$_id.name",
+        muscleGroups: { $addToSet: "$muscleGroup" },
+        sessions: {
+          $push: {
+            date: "$_id.date",
+            oneRM: "$sessionBestOneRM",
+            maxWeight: "$sessionMaxWeight",
+            totalSets: "$totalSets",
+          },
+        },
+      },
+    },
+    { $sort: { _id: 1 } },
+  ];
+
+  return db.collection("WorkoutLog").aggregate<ExerciseProgressAgg>(pipeline).toArray();
+}
+
+export async function getExercisesMostImproved() {
+  const windowDays = EXERCISE_IMPROVEMENT_WINDOW_DAYS;
+  const empty = { windowDays, exercises: [] };
+  try {
+    const session = await getServerSession(authOptions);
+    const userId = (session?.user as { id?: string } | undefined)?.id;
+    if (!userId) return empty;
+
+    const now = new Date();
+    const progress = await getWeightedExerciseProgress(new ObjectId(userId));
+    return { windowDays, exercises: rankExerciseImprovements(progress, windowDays, now) };
+  } catch (error) {
+    console.error("Error in getExercisesMostImproved:", error);
+    return empty;
+  }
+}
+
 /**
  * EXERCISES NOT IMPROVED
  * Returns exercises that have NOT improved within the last `windowDays`.
@@ -388,21 +479,8 @@ function calculateOneRM(weight: number, reps: number): number {
  *  - "unpracticed": not trained at all inside the window (no chance to improve).
  * Exercises that set a new all-time best inside the window are excluded.
  */
-interface ExerciseProgressSession {
-  date: Date;
-  oneRM: number;
-  maxWeight: number;
-  totalSets: number;
-}
-
-interface ExerciseProgressAgg {
-  _id: string;
-  muscleGroups: string[];
-  sessions: ExerciseProgressSession[];
-}
-
 export async function getExercisesNotImproved(
-  windowDays: number = 21
+  windowDays: number = EXERCISE_IMPROVEMENT_WINDOW_DAYS
 ): Promise<{
   windowDays: number;
   exercises: NotImprovedExercise[];
@@ -422,76 +500,8 @@ export async function getExercisesNotImproved(
     const userId = new ObjectId((session.user as { id: string }).id);
 
     const now = new Date();
-    const cutoff = new Date(now.getTime() - windowDays * 86400000);
 
-    const db = await getDb();
-
-    const pipeline = [
-      { $match: { userId } },
-      { $unwind: "$exercises" },
-      { $match: { "exercises.isSkipped": { $ne: true } } },
-      {
-        $lookup: {
-          from: "Exercises",
-          localField: "exercises.name",
-          foreignField: "name",
-          as: "exerciseDetails",
-        },
-      },
-      { $unwind: { path: "$exerciseDetails", preserveNullAndEmptyArrays: true } },
-      { $unwind: "$exercises.sets" },
-      {
-        $match: {
-          "exercises.sets.weight": { $gt: 0 },
-          "exercises.sets.reps": { $gt: 0 },
-        },
-      },
-      {
-        $addFields: {
-          _setOneRM: {
-            $add: [
-              "$exercises.sets.weight",
-              {
-                $multiply: [
-                  "$exercises.sets.weight",
-                  { $divide: ["$exercises.sets.reps", 30] },
-                ],
-              },
-            ],
-          },
-        },
-      },
-      {
-        $group: {
-          _id: { name: "$exercises.name", date: "$date" },
-          muscleGroup: { $first: { $ifNull: ["$exerciseDetails.muscleGroup", "Other"] } },
-          sessionBestOneRM: { $max: "$_setOneRM" },
-          sessionMaxWeight: { $max: "$exercises.sets.weight" },
-          totalSets: { $sum: 1 },
-        },
-      },
-      { $sort: { "_id.date": 1 } },
-      {
-        $group: {
-          _id: "$_id.name",
-          muscleGroups: { $addToSet: "$muscleGroup" },
-          sessions: {
-            $push: {
-              date: "$_id.date",
-              oneRM: "$sessionBestOneRM",
-              maxWeight: "$sessionMaxWeight",
-              totalSets: "$totalSets",
-            },
-          },
-        },
-      },
-      { $sort: { _id: 1 } },
-    ];
-
-    const results = (await db
-      .collection("WorkoutLog")
-      .aggregate(pipeline)
-      .toArray()) as ExerciseProgressAgg[];
+    const results = await getWeightedExerciseProgress(userId);
 
     // "Unpracticed" is scoped to exercises in the currently active planned
     // workout — otherwise the list would include every exercise ever logged
@@ -505,17 +515,8 @@ export async function getExercisesNotImproved(
     results.forEach((r: ExerciseProgressAgg) => {
       const name = r._id;
       const muscleGroup = r.muscleGroups?.[0] || "Other";
-      const data = r.sessions
-        .map((s) => ({
-          date: new Date(s.date),
-          oneRM: Math.round(s.oneRM * 10) / 10,
-          maxWeight: Math.round(s.maxWeight * 10) / 10,
-          totalSets: s.totalSets,
-        }))
-        .sort((a, b) => a.date.getTime() - b.date.getTime());
-
-      const prior = data.filter((s) => s.date < cutoff);
-      const window = data.filter((s) => s.date >= cutoff);
+      const { data, prior, recent: window } = getExerciseProgressWindow(r.sessions, windowDays, now);
+      if (data.length === 0) return;
 
       const bestPrior = prior.reduce((m, s) => Math.max(m, s.oneRM), 0);
       const bestWindow = window.reduce((m, s) => Math.max(m, s.oneRM), 0);

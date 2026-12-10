@@ -10,7 +10,7 @@ export const metadata: Metadata = {
 };
 
 export default async function NotImprovedPage() {
-  const data = await getExercisesNotImproved(21);
+  const data = await getExercisesNotImproved();
 
   return (
     <div className="flex flex-col">
