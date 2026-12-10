@@ -13,7 +13,7 @@ import { cn } from "@/lib/utils";
 // Mapping from highlighter polygon to canonical app categories
 export function mapPolygonToCategory(
 	muscle: Muscle,
-	availableGroups?: string[],
+	availableGroups?: readonly string[],
 ): string {
 	const normalizedAvailable = (availableGroups || []).map((g) => ({
 		raw: g,
@@ -49,18 +49,23 @@ export function mapPolygonToCategory(
 			return findMatch("Forearms", "Forearm", "Arms") || "Arms";
 
 		case MuscleType.ABS:
+			return findMatch("Abs", "Core", "Abdominals") || "Core";
 		case MuscleType.OBLIQUES:
-			return findMatch("Core", "Abs", "Abdominals") || "Core";
+			return findMatch("Obliques", "Core", "Abs", "Abdominals") || "Core";
 
 		case MuscleType.UPPER_BACK:
+			return findMatch("Upper Back", "Lats", "Back") || "Upper Back";
 		case MuscleType.LOWER_BACK:
+			return findMatch("Lower Back", "Back") || "Lower Back";
 		case MuscleType.TRAPEZIUS:
-			return findMatch("Back", "Lats", "Upper Back", "Traps") || "Back";
+			return findMatch("Traps", "Back") || "Traps";
 
 		case MuscleType.QUADRICEPS:
-		case MuscleType.ABDUCTOR:
-		case MuscleType.ABDUCTORS:
 			return findMatch("Quads", "Legs") || "Legs";
+		case MuscleType.ABDUCTOR:
+			return findMatch("Adductors", "Quads", "Legs") || "Legs";
+		case MuscleType.ABDUCTORS:
+			return findMatch("Glutes", "Quads", "Legs") || "Legs";
 
 		case MuscleType.HAMSTRING:
 			return findMatch("Hamstrings", "Legs") || "Legs";
@@ -91,15 +96,15 @@ export function mapCategoryToPolygons(category: string): Muscle[] {
 			return [MuscleType.FRONT_DELTOIDS, MuscleType.BACK_DELTOIDS];
 
 		case "back":
-		case "lats":
 			return [
 				MuscleType.UPPER_BACK,
 				MuscleType.LOWER_BACK,
 				MuscleType.TRAPEZIUS,
 			];
 
+		case "lats":
 		case "upper back":
-			return [MuscleType.UPPER_BACK, MuscleType.TRAPEZIUS];
+			return [MuscleType.UPPER_BACK];
 
 		case "lower back":
 			return [MuscleType.LOWER_BACK];
@@ -124,9 +129,14 @@ export function mapCategoryToPolygons(category: string): Muscle[] {
 			return [MuscleType.FOREARM];
 
 		case "core":
+			return [MuscleType.ABS, MuscleType.OBLIQUES];
+
 		case "abs":
 		case "abdominals":
-			return [MuscleType.ABS, MuscleType.OBLIQUES];
+			return [MuscleType.ABS];
+
+		case "obliques":
+			return [MuscleType.OBLIQUES];
 
 		case "legs":
 		case "leg":
@@ -143,7 +153,10 @@ export function mapCategoryToPolygons(category: string): Muscle[] {
 
 		case "quads":
 		case "quadriceps":
-			return [MuscleType.QUADRICEPS, MuscleType.ABDUCTOR, MuscleType.ABDUCTORS];
+			return [MuscleType.QUADRICEPS];
+
+		case "adductors":
+			return [MuscleType.ABDUCTOR];
 
 		case "hamstrings":
 		case "hamstring":
@@ -151,7 +164,7 @@ export function mapCategoryToPolygons(category: string): Muscle[] {
 
 		case "glutes":
 		case "gluteal":
-			return [MuscleType.GLUTEAL];
+			return [MuscleType.GLUTEAL, MuscleType.ABDUCTORS];
 
 		case "calves":
 			return [
@@ -175,7 +188,7 @@ export interface VisualMuscleSelectorProps {
 	/** Callback for multi-select mode */
 	onToggleMuscle?: (muscle: string) => void;
 	/** List of available categories in the current view to bias mapping */
-	availableGroups?: string[];
+	availableGroups?: readonly string[];
 	/** Selection mode: single or multi */
 	mode?: "single" | "multi";
 	/** Whether to display compact sizing (e.g. inside modals) */
@@ -203,11 +216,6 @@ export function VisualMuscleSelector({
 	const [activeView, setActiveView] = useState<"anterior" | "posterior">(
 		"anterior",
 	);
-	const [hoveredInfo, setHoveredInfo] = useState<{
-		polygon: Muscle;
-		category: string;
-	} | null>(null);
-
 	// Compute which polygons should be illuminated
 	const highlightedData = useMemo<IExerciseData[]>(() => {
 		const categories =
@@ -260,12 +268,12 @@ export function VisualMuscleSelector({
 
 	const modelStyle = useMemo<React.CSSProperties>(
 		() => ({
-			width: compact ? "140px" : "180px",
+			width: compact ? (dualView ? "106px" : "140px") : "180px",
 			maxWidth: "100%",
 			padding: "0.25rem",
 			filter: "drop-shadow(0 4px 12px rgba(0, 0, 0, 0.25))",
 		}),
-		[compact],
+		[compact, dualView],
 	);
 
 	// In dark mode we use subtle white/slate; in light mode subtle neutral
@@ -274,11 +282,11 @@ export function VisualMuscleSelector({
 	const highlightedColors = ["#f97316"];
 
 	const renderModelView = (type: "anterior" | "posterior", label: string) => (
-		<div className="flex flex-col items-center">
+		<div className="flex min-w-0 flex-col items-center">
 			<span className="text-[10px] font-bold uppercase tracking-widest text-foreground/40 mb-1">
 				{label}
 			</span>
-			<div className="relative group cursor-pointer transition-transform hover:scale-[1.02]">
+			<div className="relative group max-w-full cursor-pointer transition-transform hover:scale-[1.02]">
 				<Model
 					type={type === "anterior" ? ModelType.ANTERIOR : ModelType.POSTERIOR}
 					data={highlightedData}
@@ -291,12 +299,8 @@ export function VisualMuscleSelector({
 		</div>
 	);
 
-	// Current feedback text (hovered category or selected category)
+	// Current selection feedback
 	const activeCategoryLabel = useMemo(() => {
-		if (hoveredInfo) {
-			const count = groupCounts?.[hoveredInfo.category];
-			return `${hoveredInfo.category}${count !== undefined ? ` (${count} exercises)` : ""}`;
-		}
 		if (mode === "single") {
 			if (!selectedMuscle || selectedMuscle === "All") {
 				return "Tap any muscle to filter";
@@ -309,7 +313,7 @@ export function VisualMuscleSelector({
 			}
 			return `Selected: ${selectedMuscles.join(", ")}`;
 		}
-	}, [hoveredInfo, mode, selectedMuscle, selectedMuscles, groupCounts]);
+	}, [mode, selectedMuscle, selectedMuscles, groupCounts]);
 
 	return (
 		<div
@@ -348,7 +352,8 @@ export function VisualMuscleSelector({
 			{/* Models Container */}
 			<div
 				className={cn(
-					"flex items-center justify-center gap-6 w-full",
+					"items-center justify-center w-full",
+					dualView && compact ? "grid grid-cols-2 gap-2" : "flex gap-6",
 					dualView ? "flex-row flex-wrap" : "flex-col",
 				)}>
 				{dualView ? (
@@ -367,7 +372,7 @@ export function VisualMuscleSelector({
 			{/* Caption / Interactive status */}
 			<div className="mt-3 flex items-center justify-center gap-2">
 				<span className="w-1.5 h-1.5 rounded-full bg-brand-primary animate-pulse" />
-				<span className="text-[11px] font-bold text-foreground/70 uppercase tracking-wider">
+				<span className="text-center text-[11px] font-bold text-foreground/70 uppercase tracking-wider" aria-live={mode === "multi" ? "polite" : undefined}>
 					{activeCategoryLabel}
 				</span>
 			</div>

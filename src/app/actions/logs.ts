@@ -16,6 +16,15 @@ import {
 } from "@/lib/day-boundary";
 import { mondayOf, shiftDay } from "@/lib/calendar-week";
 import { getUserToday } from "@/lib/user-day";
+import {
+  findWorkoutLogSets,
+  findWorkoutLogExerciseIndex,
+  workoutExerciseLogFilter,
+  WORKOUT_LOG_ORDER,
+  type ExerciseLogReference,
+  type LoggedSet,
+  type StoredWorkoutLog,
+} from "@/lib/workout-log-sets";
 
 // export async function saveWorkoutSession(
 //   data: {
@@ -213,7 +222,7 @@ export async function saveWorkoutSession(
         userId: new ObjectId(userId),
         date: { $gte: startOfDay, $lte: endOfDay },
       },
-      { sort: { date: -1 } }
+      { sort: WORKOUT_LOG_ORDER }
     );
 
     let log: any;
@@ -229,9 +238,7 @@ export async function saveWorkoutSession(
       const mergedExercises = [...(existingLog.exercises || [])];
 
       for (const newEx of data.exercises) {
-        const index = mergedExercises.findIndex(
-          (ex: any) => ex.exerciseId === newEx.exerciseId
-        );
+        const index = findWorkoutLogExerciseIndex(mergedExercises, newEx);
         if (index > -1) {
           mergedExercises[index] = newEx;
         } else {
@@ -577,7 +584,7 @@ export async function saveSingleExerciseLog(
         userId,
         date: { $gte: startOfDay, $lte: endOfDay }
       },
-      { sort: { date: -1 } }
+      { sort: WORKOUT_LOG_ORDER }
     );
 
     if (!existingLog) {
@@ -591,7 +598,7 @@ export async function saveSingleExerciseLog(
     } else {
       // Update existing log
       const exercises = existingLog.exercises || [];
-      const index = exercises.findIndex((ex: any) => ex.exerciseId === exercise.exerciseId);
+      const index = findWorkoutLogExerciseIndex(exercises, exercise);
 
       if (index > -1) {
         exercises[index] = exercise;
@@ -674,11 +681,12 @@ export async function getTodayWorkoutLog(date?: string | Date, overrideUserId?: 
         userId,
         date: { $gte: startOfDay, $lte: endOfDay }
       },
-      { sort: { date: -1 } }
+      { sort: WORKOUT_LOG_ORDER }
     );
 
     if (!log) return null;
-    return JSON.parse(JSON.stringify(log)) as WorkoutLog;
+    const { _id, ...workout } = log;
+    return JSON.parse(JSON.stringify({ ...workout, id: _id.toString() })) as WorkoutLog;
   } catch (error) {
     console.error("Error getting today's workout log:", error);
     return null;
@@ -763,48 +771,8 @@ export async function getWorkoutHistory(
 }
 
 export async function getWorkoutByDate(dateStr: string, overrideUserId?: string): Promise<WorkoutLog | null> {
-  try {
-    let userIdStr = overrideUserId;
-    if (!userIdStr) {
-      const session = await getServerSession(authOptions);
-      if (!session?.user) return null;
-      userIdStr = (session.user as any).id;
-    }
-    const userId = new ObjectId(userIdStr);
-
-    const db = await getDb();
-
-    // The incoming YYYY-MM-DD string IS the canonical day: it parses to UTC
-    // midnight, which matches the stored UTC-midnight day-keys. Never re-anchor
-    // with local setHours here.
-    if (!dateStr || isNaN(new Date(dateStr).getTime())) return null;
-
-    const startOfDay = toUTCStartOfDay(dateStr);
-    const endOfDay = toUTCEndOfDay(dateStr);
-
-    // Find the most recent log for the target date
-    const targetLog = await db.collection("WorkoutLog").findOne(
-      {
-        userId,
-        date: { $gte: startOfDay, $lte: endOfDay }
-      },
-      { sort: { createdAt: -1 } }
-    );
-    if (!targetLog) return null;
-
-    return {
-      id: targetLog._id.toString(),
-      userId: targetLog.userId.toString(),
-      date: targetLog.date,
-      bodyWeight: targetLog.bodyWeight || null,
-      exercises: targetLog.exercises || [],
-      createdAt: targetLog.createdAt
-    } as unknown as WorkoutLog;
-
-  } catch (error) {
-    console.error("Error getting workout by date:", error);
-    return null;
-  }
+  if (!dateStr || isNaN(new Date(dateStr).getTime())) return null;
+  return getTodayWorkoutLog(dateStr, overrideUserId);
 }
 
 export interface ExercisePRStatus {
@@ -886,110 +854,45 @@ export async function getExercisePRStatus(
   }
 }
 
-export type LastExerciseSets = {
-  weight: number;
-  reps: number;
-};
+export type LastExerciseSets = LoggedSet;
 
 export async function getLastExerciseSetsBulk(
-  exercises: { exerciseId?: string; name: string }[],
+  exercises: ExerciseLogReference[],
   beforeDate?: string | Date,
-  overrideUserId?: string
 ): Promise<Record<string, LastExerciseSets[]>> {
   try {
-    if (!exercises || exercises.length === 0) return {};
-
-    let userIdStr = overrideUserId;
-    if (!userIdStr) {
-      const session = await getServerSession(authOptions);
-      if (!session?.user) return {};
-      userIdStr = (session.user as { id?: string }).id;
-    }
+    const session = await getServerSession(authOptions);
+    const userIdStr = (session?.user as { id?: string } | undefined)?.id;
     if (!userIdStr) return {};
 
-    const userId = new ObjectId(userIdStr);
+    const filter = workoutExerciseLogFilter(exercises);
+    if (!filter) return {};
+
     const db = await getDb();
+    const logs = db.collection<StoredWorkoutLog>("WorkoutLog")
+      .find({
+        ...filter,
+        userId: new ObjectId(userIdStr),
+        ...(beforeDate && { date: { $lt: toUTCStartOfDay(beforeDate) } }),
+      })
+      .project<StoredWorkoutLog>({ exercises: 1 })
+      .sort(WORKOUT_LOG_ORDER);
 
-    const escapeRegExp = (s: string) =>
-      s.replace(/[.*+?^${}()|[\]\\]/g, "\\$&");
-
-    const exerciseIds = exercises
-      .map((e) => e.exerciseId)
-      .filter((id): id is string => Boolean(id));
-    const exerciseNames = exercises
-      .map((e) => e.name)
-      .filter(Boolean);
-
-    const matchConditions: any[] = [];
-    if (exerciseIds.length > 0) {
-      matchConditions.push({ "exercises.exerciseId": { $in: exerciseIds } });
-    }
-    if (exerciseNames.length > 0) {
-      matchConditions.push({
-        "exercises.name": {
-          $in: exerciseNames.map((n) => new RegExp(`^${escapeRegExp(n)}$`, "i")),
-        },
-      });
-    }
-
-    if (matchConditions.length === 0) return {};
-
-    const query: any = {
-      userId,
-      $or: matchConditions,
-    };
-
-    if (beforeDate) {
-      query.date = { $lt: toUTCStartOfDay(beforeDate) };
-    }
-
-    const logs = await db
-      .collection("WorkoutLog")
-      .find(query)
-      .project({ date: 1, createdAt: 1, exercises: 1 })
-      .sort({ date: -1, createdAt: -1 })
-      .limit(100)
-      .toArray();
-
-    const result: Record<string, LastExerciseSets[]> = {};
-
-    for (const ex of exercises) {
-      const exNameLower = ex.name.toLowerCase().trim();
-
-      // Find the most recent log containing this exercise with valid sets
-      for (const log of logs) {
-        if (!Array.isArray(log.exercises)) continue;
-
-        const foundEx = log.exercises.find((loggedEx: any) => {
-          if (!loggedEx) return false;
-          if (ex.exerciseId && loggedEx.exerciseId === ex.exerciseId) return true;
-          return (
-            loggedEx.name &&
-            loggedEx.name.toLowerCase().trim() === exNameLower
-          );
-        });
-
-        if (foundEx && Array.isArray(foundEx.sets) && foundEx.sets.length > 0) {
-          const validSets = foundEx.sets
-            .filter((s: any) => s && (Number(s.weight) > 0 || Number(s.reps) > 0))
-            .map((s: any) => ({
-              weight: Number(s.weight) || 0,
-              reps: Number(s.reps) || 0,
-            }));
-
-          if (validSets.length > 0) {
-            if (ex.exerciseId) {
-              result[ex.exerciseId] = validSets;
-            }
-            result[ex.name] = validSets;
-            result[exNameLower] = validSets;
-            break;
-          }
-        }
+    const result = new Map<string, LastExerciseSets[]>();
+    const pending = new Set(exercises);
+    for await (const log of logs) {
+      for (const exercise of pending) {
+        const sets = findWorkoutLogSets(log, exercise);
+        if (!sets) continue;
+        if (exercise.exerciseId) result.set(exercise.exerciseId, sets);
+        result.set(exercise.name, sets);
+        result.set(exercise.name.trim().toLowerCase(), sets);
+        pending.delete(exercise);
       }
+      if (pending.size === 0) break;
     }
 
-    return result;
+    return Object.fromEntries(result);
   } catch (error) {
     console.error("Error fetching bulk last exercise sets:", error);
     return {};
