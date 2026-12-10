@@ -1,6 +1,7 @@
 "use client";
 
-import React, { useState, useCallback, useMemo } from "react";
+import React, { useState, useCallback, useMemo, useEffect, useRef, useId } from "react";
+import { createPortal } from "react-dom";
 import { motion, AnimatePresence } from "framer-motion";
 import { X, Clock, Dumbbell, Zap, Activity } from "lucide-react";
 import { formatDistanceToNow, parseISO } from "date-fns";
@@ -13,7 +14,7 @@ import {
   type BodyRegion,
 } from "@/lib/muscles";
 import dynamic from "next/dynamic";
-import type { IExerciseData, IModelProps } from "react-body-highlighter";
+import type { IExerciseData, IModelProps, IMuscleStats } from "react-body-highlighter";
 
 const Model = dynamic(
   () => import("react-body-highlighter"),
@@ -59,7 +60,7 @@ function fmtVol(v: number): string {
 }
 
 function relativeDate(iso: string | null): string {
-  if (!iso) return "Never";
+  if (!iso) return "No recent activity";
   try { return formatDistanceToNow(parseISO(iso), { addSuffix: true }); }
   catch { return iso.slice(0, 10); }
 }
@@ -77,10 +78,23 @@ function absoluteDate(iso: string | null): string {
 
 function BottomSheet({ muscle, onClose }: { muscle: MuscleRecovery; onClose: () => void }) {
   const cfg = STATE_CONFIG[muscle.state];
-  return (
+  const titleId = useId();
+  const closeButton = useRef<HTMLButtonElement>(null);
+  useEffect(() => {
+    const previous = document.activeElement instanceof HTMLElement ? document.activeElement : null;
+    const overflow = document.body.style.overflow;
+    document.body.style.overflow = "hidden";
+    closeButton.current?.focus();
+    return () => {
+      document.body.style.overflow = overflow;
+      previous?.focus();
+    };
+  }, []);
+
+  return createPortal(
     <AnimatePresence>
       <motion.div
-        className="fixed inset-0 z-50 flex items-end sm:items-center justify-center"
+        className="fixed inset-0 z-[100] flex items-end justify-center sm:items-center"
         initial={{ opacity: 0 }} animate={{ opacity: 1 }} exit={{ opacity: 0 }}
       >
         <motion.div
@@ -88,7 +102,14 @@ function BottomSheet({ muscle, onClose }: { muscle: MuscleRecovery; onClose: () 
           onClick={onClose} initial={{ opacity: 0 }} animate={{ opacity: 1 }} exit={{ opacity: 0 }}
         />
         <motion.div
-          className="relative z-10 w-full max-w-md rounded-t-[2rem] sm:rounded-[2rem] border border-foreground/10 bg-background/95 backdrop-blur-xl shadow-2xl"
+          role="dialog"
+          aria-modal="true"
+          aria-labelledby={titleId}
+          onKeyDown={(event) => {
+            if (event.key === "Escape") onClose();
+            if (event.key === "Tab") event.preventDefault();
+          }}
+          className="relative z-10 max-h-[90dvh] w-full max-w-md overflow-y-auto rounded-t-[2rem] border border-foreground/10 bg-background/95 pb-[env(safe-area-inset-bottom)] shadow-2xl backdrop-blur-xl sm:rounded-[2rem]"
           initial={{ y: "100%", opacity: 0 }} animate={{ y: 0, opacity: 1 }} exit={{ y: "100%", opacity: 0 }}
           transition={{ type: "spring", damping: 30, stiffness: 300 }}
         >
@@ -102,9 +123,9 @@ function BottomSheet({ muscle, onClose }: { muscle: MuscleRecovery; onClose: () 
                   <span className={cn("inline-flex h-2 w-2 rounded-full", cfg.dotClass)} />
                   <span className="text-[11px] font-bold uppercase tracking-[0.14em] text-foreground/40">{cfg.label}</span>
                 </div>
-                <h3 className="text-2xl font-extrabold tracking-tight text-foreground">{muscle.muscle}</h3>
+                <h3 id={titleId} className="text-2xl font-extrabold tracking-tight text-foreground">{muscle.muscle}</h3>
               </div>
-              <button onClick={onClose} className="rounded-full border border-foreground/10 p-2 text-foreground/40 hover:text-foreground transition-colors" aria-label="Close">
+              <button ref={closeButton} type="button" onClick={onClose} className="rounded-full border border-foreground/10 p-2 text-foreground/40 hover:text-foreground transition-colors" aria-label="Close">
                 <X className="h-4 w-4" />
               </button>
             </div>
@@ -142,7 +163,7 @@ function BottomSheet({ muscle, onClose }: { muscle: MuscleRecovery; onClose: () 
                   <span className="text-[10px] font-bold uppercase tracking-widest text-foreground/30">Ready in</span>
                 </div>
                 <p className={cn("text-[13px] font-bold", muscle.state === "ready" ? "text-emerald-400" : "text-foreground")}>
-                  {fmtHours(muscle.hoursLeft)}
+                  {muscle.state === "untrained" ? "—" : fmtHours(muscle.hoursLeft)}
                 </p>
               </div>
 
@@ -170,7 +191,8 @@ function BottomSheet({ muscle, onClose }: { muscle: MuscleRecovery; onClose: () 
           </div>
         </motion.div>
       </motion.div>
-    </AnimatePresence>
+    </AnimatePresence>,
+    document.body,
   );
 }
 
@@ -180,9 +202,11 @@ function BottomSheet({ muscle, onClose }: { muscle: MuscleRecovery; onClose: () 
 
 interface MuscleRecoveryMapProps {
   recovery: MuscleRecovery[];
+  variant?: "full" | "dashboard";
 }
 
-export function MuscleRecoveryMap({ recovery }: MuscleRecoveryMapProps) {
+export function MuscleRecoveryMap({ recovery, variant = "full" }: MuscleRecoveryMapProps) {
+  const compact = variant === "dashboard";
   const [view, setView] = useState<"anterior" | "posterior">("anterior");
   const [selected, setSelected] = useState<MuscleRecovery | null>(null);
 
@@ -206,11 +230,8 @@ export function MuscleRecoveryMap({ recovery }: MuscleRecoveryMapProps) {
     return entries;
   }, [recovery, recoveryMap]);
 
-  // eslint-disable-next-line @typescript-eslint/no-explicit-any
-  const handleRegionClick = useCallback((stats: any) => {
-    const region = stats?.muscle as BodyRegion | undefined;
-    if (!region) return;
-    const muscles = REGION_TO_MUSCLES[region] ?? [];
+  const handleRegionClick = useCallback(({ muscle }: IMuscleStats) => {
+    const muscles = REGION_TO_MUSCLES[muscle as BodyRegion] ?? [];
     const worstMuscle = leastRecovered(muscles, recovery);
     if (!worstMuscle) return;
     const row = recoveryMap.get(worstMuscle);
@@ -226,24 +247,34 @@ export function MuscleRecoveryMap({ recovery }: MuscleRecoveryMapProps) {
   }, [recovery]);
 
   const trainedCount = recovery.filter((r) => r.state !== "untrained").length;
+  const legend = (Object.keys(STATE_CONFIG) as RecoveryState[]).map((state) => ({
+    state,
+    ...STATE_CONFIG[state],
+    count: recovery.filter((row) => row.state === state).length,
+  }));
 
   return (
     <>
-      <GlassCard className="flex flex-col gap-0 overflow-hidden p-0">
-        {/* Header */}
-        <div className="flex items-center justify-between px-5 pt-5 pb-4">
-          <div>
-            <p className="text-[10px] font-black uppercase tracking-[0.18em] text-foreground/35">Estimated Recovery</p>
-            <h2 className="mt-0.5 text-lg font-extrabold tracking-tight text-foreground">Muscle Readiness</h2>
-          </div>
-          <div className="flex rounded-xl border border-foreground/[0.08] bg-foreground/[0.03] p-0.5">
+      <GlassCard className={cn("overflow-hidden", compact ? "p-3.5 sm:p-4" : "p-0")}>
+        <div className={cn("flex items-center justify-between gap-2", compact ? "pb-2" : "px-5 pt-5 pb-4")}>
+          {compact ? (
+            <p className="text-xs font-medium text-foreground/75">Last 7 days</p>
+          ) : (
+            <div>
+              <p className="text-[10px] font-black uppercase tracking-[0.18em] text-foreground/35">Estimated Recovery</p>
+              <h2 className="mt-0.5 text-lg font-extrabold tracking-tight text-foreground">Muscle Readiness</h2>
+            </div>
+          )}
+          <div role="group" aria-label="Body view" className="flex rounded-full border border-foreground/10 bg-foreground/5 p-0.5">
             {(["anterior", "posterior"] as const).map((v) => (
               <button
                 key={v}
+                type="button"
+                aria-pressed={view === v}
                 onClick={() => setView(v)}
                 className={cn(
-                  "rounded-[10px] px-3 py-1.5 text-[11px] font-bold uppercase tracking-widest transition-all duration-200",
-                  view === v ? "bg-foreground/10 text-foreground shadow-sm" : "text-foreground/35 hover:text-foreground/60",
+                  "min-h-9 rounded-full px-3 text-xs font-semibold transition-colors",
+                  view === v ? "bg-foreground/10 text-foreground" : "text-foreground/70 hover:text-foreground",
                 )}
               >
                 {v === "anterior" ? "Front" : "Back"}
@@ -252,44 +283,46 @@ export function MuscleRecoveryMap({ recovery }: MuscleRecoveryMapProps) {
           </div>
         </div>
 
-        {/* Body map */}
-        <div className="flex justify-center px-4 pb-2">
-          <div className="w-full max-w-[280px] select-none">
+        <div className={cn(
+          compact
+            ? "mx-auto grid max-w-sm grid-cols-[minmax(0,1fr)_minmax(0,1fr)] items-center gap-2 sm:gap-5"
+            : "flex flex-col items-center",
+        )}>
+          <div className={cn("w-full select-none", compact ? "grid h-54 place-items-center" : "max-w-[280px] px-2 pb-2")}>
             <Model
               type={view}
               data={bodyData}
-              bodyColor="rgba(255,255,255,0.06)"
+              bodyColor="color-mix(in srgb, var(--foreground) 14%, transparent)"
               highlightedColors={HIGHLIGHTED_COLORS}
               onClick={handleRegionClick}
-              svgStyle={{ borderRadius: "1rem", cursor: "pointer" }}
+              svgStyle={compact ? { height: 210, width: "auto", maxWidth: "100%", cursor: "pointer" } : { cursor: "pointer" }}
             />
           </div>
+
+          <ul className={cn(
+            compact ? "min-w-0 space-y-2.5 rounded-2xl bg-foreground/[0.035] p-2.5 sm:p-3" : "flex flex-wrap justify-center gap-3 px-5 pb-4 pt-1",
+          )}>
+            {legend.map(({ state, label, dotClass, count }) => (
+              <li key={state} className={cn("flex min-w-0 items-center gap-1.5 text-foreground/75", compact ? "text-xs" : "text-[10px] font-semibold")}>
+                <span aria-hidden="true" className={cn("size-2 shrink-0 rounded-full", dotClass)} />
+                <span className="min-w-0 flex-1">{label}</span>
+                {compact && <span className="font-semibold tabular-nums text-foreground">{count}</span>}
+              </li>
+            ))}
+          </ul>
         </div>
 
-        {/* Legend */}
-        <div className="flex flex-wrap justify-center gap-3 px-5 pb-4 pt-1">
-          {(["fatigued", "recovering", "ready", "untrained"] as RecoveryState[]).map((state) => {
-            const cfg = STATE_CONFIG[state];
-            return (
-              <span key={state} className="flex items-center gap-1.5 text-[10px] font-semibold text-foreground/50">
-                <span className={cn("h-2 w-2 rounded-full", cfg.dotClass)} />
-                {cfg.label}
-              </span>
-            );
-          })}
-        </div>
-
-        {/* Disclaimer */}
-        <div className="border-t border-foreground/[0.06] px-5 py-2">
-          <p className="text-[10px] leading-relaxed text-foreground/30">
-            Estimated from training volume and time since last session.
-            {trainedCount > 0 && <> {trainedCount} of 16 muscles trained in the last 7 days.</>}
+        <div className={cn("border-t border-foreground/10", compact ? "mt-2 pt-2.5" : "px-5 py-2")}>
+          <p className={cn("leading-relaxed", compact ? "text-xs text-foreground/70" : "text-[10px] text-foreground/50")}>
+            {compact && trainedCount === 0
+              ? "Log a workout to see your recovery estimates."
+              : "Estimated from training volume and time since last session."}
+            {!compact && trainedCount > 0 && <> {trainedCount} of 16 muscles trained in the last 7 days.</>}
           </p>
         </div>
       </GlassCard>
 
-      {/* Sorted muscle list */}
-      <GlassCard className="flex flex-col gap-0 overflow-hidden p-0">
+      {!compact && <GlassCard className="flex flex-col gap-0 overflow-hidden p-0">
         <div className="px-5 pt-5 pb-3">
           <p className="text-[10px] font-black uppercase tracking-[0.18em] text-foreground/35">Least Recovered First</p>
           <h2 className="mt-0.5 text-base font-extrabold tracking-tight text-foreground">All Muscles</h2>
@@ -324,7 +357,7 @@ export function MuscleRecoveryMap({ recovery }: MuscleRecoveryMapProps) {
             );
           })}
         </div>
-      </GlassCard>
+      </GlassCard>}
 
       {selected && <BottomSheet muscle={selected} onClose={() => setSelected(null)} />}
     </>

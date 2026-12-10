@@ -273,7 +273,7 @@ export function LogWeightModal({
 	const isToday = selectedDateStr === format(new Date(), "yyyy-MM-dd");
 
 	return (
-		<div className="fixed inset-0 z-50 bg-background/95 backdrop-blur-2xl flex flex-col justify-between p-6 sm:p-8 animate-in fade-in duration-200 overflow-y-auto">
+		<div role="dialog" aria-modal="true" aria-label="Log weight" className="fixed inset-0 z-[100] bg-background/95 backdrop-blur-2xl flex flex-col justify-between p-6 sm:p-8 animate-in fade-in duration-200 overflow-y-auto">
 			{/* ── Top Bar ── */}
 			<div className="flex items-center justify-between max-w-lg mx-auto w-full pt-2">
 				<button

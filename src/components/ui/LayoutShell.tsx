@@ -3,7 +3,6 @@
 
 import { usePathname } from "next/navigation";
 import { Navigation } from "@/components/Navigation";
-import { DailyReminder } from "@/components/DailyReminder";
 import ScrollToTop from "@/components/ScrollToTop";
 import { useEffect } from "react";
 
@@ -47,7 +46,6 @@ export default function LayoutShell({
 				) : (
 					<Navigation />
 				))}
-			{pathname == "/dashboard" && <DailyReminder />}
 			<div
 				className={cn(
 					"flex-1",

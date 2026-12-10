@@ -4,7 +4,6 @@ import { useId, useState, useTransition } from "react";
 import Link from "next/link";
 import { CalendarDays, Check, ChevronLeft, ChevronRight, Minus } from "lucide-react";
 import { getWorkoutCalendar } from "@/app/actions/workout-calendar";
-import { GlassCard } from "@/components/ui/GlassCard";
 import { cn } from "@/lib/utils";
 import {
   leadingWorkoutMonthDays,
@@ -27,9 +26,11 @@ const statusStyles = {
 export function CalendarWidget({
   initialCalendar,
   initialToday,
+  embedded = false,
 }: {
   initialCalendar: WorkoutCalendarMonth | null;
   initialToday: string;
+  embedded?: boolean;
 }) {
   const titleId = useId();
   const [browsedMonth, setBrowsedMonth] = useState<WorkoutCalendarMonth | null>(null);
@@ -57,97 +58,97 @@ export function CalendarWidget({
   }
 
   return (
-    <section aria-labelledby={titleId}>
-      <GlassCard className="space-y-3 p-4">
+    <section aria-labelledby={titleId} className={cn("space-y-3", embedded ? "border-t border-foreground/10 pt-2" : "glass rounded-2xl p-4")}>
+      {!embedded && (
         <div className="flex items-center gap-2">
           <CalendarDays aria-hidden="true" className="size-4 shrink-0 text-brand-primary" />
           <h2 id={titleId} className="text-sm font-bold text-foreground">Workout calendar</h2>
         </div>
+      )}
 
-        <div className="flex items-center justify-between gap-2 border-t border-foreground/10 pt-2">
-          <button
-            type="button"
-            onClick={() => showMonth(shiftWorkoutMonth(month, -1))}
-            disabled={loading}
-            aria-label="Previous month"
-            className="grid size-9 shrink-0 place-items-center rounded-lg hover:bg-foreground/10 disabled:opacity-35">
-            <ChevronLeft aria-hidden="true" className="size-4" />
-          </button>
-          <span aria-live="polite" className="text-center text-sm font-semibold tabular-nums">{displayedMonth}</span>
-          <button
-            type="button"
-            onClick={() => showMonth(shiftWorkoutMonth(month, 1))}
-            disabled={loading || month >= today.slice(0, 7)}
-            aria-label="Next month"
-            className="grid size-9 shrink-0 place-items-center rounded-lg hover:bg-foreground/10 disabled:opacity-35">
-            <ChevronRight aria-hidden="true" className="size-4" />
-          </button>
+      <div className={cn("flex items-center justify-between gap-2", !embedded && "border-t border-foreground/10 pt-2")}>
+        <button
+          type="button"
+          onClick={() => showMonth(shiftWorkoutMonth(month, -1))}
+          disabled={loading}
+          aria-label="Previous month"
+          className="grid size-9 shrink-0 place-items-center rounded-lg hover:bg-foreground/10 disabled:opacity-35">
+          <ChevronLeft aria-hidden="true" className="size-4" />
+        </button>
+        <span id={embedded ? titleId : undefined} aria-live="polite" className="text-center text-sm font-semibold tabular-nums">{displayedMonth}</span>
+        <button
+          type="button"
+          onClick={() => showMonth(shiftWorkoutMonth(month, 1))}
+          disabled={loading || month >= today.slice(0, 7)}
+          aria-label="Next month"
+          className="grid size-9 shrink-0 place-items-center rounded-lg hover:bg-foreground/10 disabled:opacity-35">
+          <ChevronRight aria-hidden="true" className="size-4" />
+        </button>
+      </div>
+
+      {loading && <p role="status" className="sr-only">Loading calendar</p>}
+      {(error || (!data && !loading)) && (
+        <div className="flex flex-wrap items-center justify-between gap-2 rounded-lg bg-foreground/5 px-3 py-2 text-xs">
+          <p role="alert">Couldn’t load the calendar.</p>
+          {!data && <button type="button" onClick={() => showMonth(month)} className="font-semibold text-brand-primary">Try again</button>}
         </div>
+      )}
 
-        {loading && <p role="status" className="sr-only">Loading calendar</p>}
-        {(error || (!data && !loading)) && (
-          <div className="flex flex-wrap items-center justify-between gap-2 rounded-lg bg-foreground/5 px-3 py-2 text-xs">
-            <p role="alert">Couldn’t load the calendar.</p>
-            {!data && <button type="button" onClick={() => showMonth(month)} className="font-semibold text-brand-primary">Try again</button>}
-          </div>
-        )}
+      {data && (
+        <>
+          <div aria-busy={loading} className={cn("grid grid-cols-7 gap-1 text-center", loading && "opacity-50")}>
+            {headings.map((day) => (
+              <span key={day} className="pb-1 text-[10px] font-semibold text-foreground/55">{day}</span>
+            ))}
+            {Array.from({ length: leadingWorkoutMonthDays(month) }, (_, index) => (
+              <span key={`blank-${index}`} aria-hidden="true" />
+            ))}
+            {workoutMonthDays(month).map((day) => {
+              const status = data.days[day];
+              const style = status ? statusStyles[status] : undefined;
+              const date = new Date(`${day}T00:00:00Z`);
+              const label = `${dayLabel.format(date)} · ${style?.label ?? "No workout"}`;
+              const className = cn(
+                "flex min-h-8 flex-col items-center justify-center gap-0.5 rounded-lg border text-xs font-semibold tabular-nums leading-none",
+                style?.cell ?? "border-transparent bg-foreground/[0.03] text-foreground/65",
+                day === today && "ring-1 ring-brand-primary",
+              );
+              const cell = (
+                <>
+                  <span>{date.getUTCDate()}</span>
+                  {status && <CalendarMarker status={status} />}
+                </>
+              );
 
-        {data && (
-          <>
-            <div aria-busy={loading} className={cn("grid grid-cols-7 gap-1 text-center", loading && "opacity-50")}>
-              {headings.map((day) => (
-                <span key={day} className="pb-1 text-[10px] font-semibold text-foreground/55">{day}</span>
-              ))}
-              {Array.from({ length: leadingWorkoutMonthDays(month) }, (_, index) => (
-                <span key={`blank-${index}`} aria-hidden="true" />
-              ))}
-              {workoutMonthDays(month).map((day) => {
-                const status = data.days[day];
-                const style = status ? statusStyles[status] : undefined;
-                const date = new Date(`${day}T00:00:00Z`);
-                const label = `${dayLabel.format(date)} · ${style?.label ?? "No workout"}`;
-                const className = cn(
-                  "flex min-h-8 flex-col items-center justify-center gap-0.5 rounded-lg border text-xs font-semibold tabular-nums leading-none",
-                  style?.cell ?? "border-transparent bg-foreground/[0.03] text-foreground/65",
-                  day === today && "ring-1 ring-brand-primary",
-                );
-                const cell = (
-                  <>
-                    <span>{date.getUTCDate()}</span>
-                    {status && <CalendarMarker status={status} />}
-                  </>
-                );
-
-                return day <= today ? (
-                  <Link
-                    key={day}
-                    href={`/workouts?date=${day}`}
-                    prefetch={false}
-                    aria-current={day === today ? "date" : undefined}
-                    aria-label={label}
-                    title={label}
-                    className={cn(className, "hover:border-brand-primary/60 focus-visible:outline-brand-primary")}>
-                    {cell}
-                  </Link>
-                ) : (
-                  <span key={day} title={label} className={className}>
-                    <span aria-hidden="true" className="contents">{cell}</span>
-                    <span className="sr-only">{label}</span>
-                  </span>
-                );
-              })}
-            </div>
-            <div className="flex flex-wrap gap-x-3 gap-y-2 border-t border-foreground/10 pt-3 text-[11px] font-medium text-foreground/70">
-              {(["logged", "skipped", "scheduled"] as const).map((status) => (
-                <span key={status} className="inline-flex items-center gap-1.5">
-                  <CalendarMarker status={status} />
-                  {statusStyles[status].label}
+              return day <= today ? (
+                <Link
+                  key={day}
+                  href={`/workouts?date=${day}`}
+                  prefetch={false}
+                  aria-current={day === today ? "date" : undefined}
+                  aria-label={label}
+                  title={label}
+                  className={cn(className, "hover:border-brand-primary/60 focus-visible:outline-brand-primary")}>
+                  {cell}
+                </Link>
+              ) : (
+                <span key={day} title={label} className={className}>
+                  <span aria-hidden="true" className="contents">{cell}</span>
+                  <span className="sr-only">{label}</span>
                 </span>
-              ))}
-            </div>
-          </>
-        )}
-      </GlassCard>
+              );
+            })}
+          </div>
+          <div className="flex flex-wrap gap-x-3 gap-y-2 border-t border-foreground/10 pt-3 text-[11px] font-medium text-foreground/70">
+            {(["logged", "skipped", "scheduled"] as const).map((status) => (
+              <span key={status} className="inline-flex items-center gap-1.5">
+                <CalendarMarker status={status} />
+                {statusStyles[status].label}
+              </span>
+            ))}
+          </div>
+        </>
+      )}
     </section>
   );
 }
