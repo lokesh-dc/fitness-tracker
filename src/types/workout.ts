@@ -13,6 +13,7 @@ export interface ExerciseDefinition {
   muscleGroup: Muscle | 'Cardio';
   /** Optional muscles this exercise also works (max 3, never includes the primary). */
   secondaryMuscles?: Muscle[];
+  aliases?: string[];
   /** Backup of the pre-migration value, kept for rollback. */
   legacyMuscleGroup?: string;
   unit: 'reps' | 'steps' | 'secs' | 'mins';

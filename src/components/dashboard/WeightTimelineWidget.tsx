@@ -1,6 +1,7 @@
 "use client";
 
-import { useState, useEffect, useCallback } from "react";
+import { useState, useEffect, useCallback, useId, useSyncExternalStore } from "react";
+import { createPortal } from "react-dom";
 import { GlassCard } from "@/components/ui/GlassCard";
 import {
 	Plus,
@@ -9,6 +10,7 @@ import {
 	Minus,
 	Loader2,
 	Target,
+	Scale,
 } from "lucide-react";
 import { format, parseISO } from "date-fns";
 import {
@@ -25,37 +27,42 @@ import { UserProfile } from "@/types/profile";
 import { LogWeightModal } from "@/components/LogWeightModal";
 import { getBodyWeightTrend } from "@/app/actions/analytics";
 import { cn } from "@/lib/utils";
+import { CheckInRow } from "./CheckInRow";
 
 export { LogWeightModal, AppleWeightWheelPicker } from "@/components/LogWeightModal";
 
 interface WeightTimelineWidgetProps {
 	data: ThisWeekWeightSummary;
 	profile?: UserProfile | null;
-	logWeightBeforeWorkout?: boolean;
+	today: string;
 }
 
 type ViewRange = "7d" | "all";
 
+const wideLayout = "(min-width: 64rem)";
+function subscribeToLayout(onChange: () => void) {
+	const query = window.matchMedia(wideLayout);
+	query.addEventListener("change", onChange);
+	return () => query.removeEventListener("change", onChange);
+}
+const isWideLayout = () => window.matchMedia(wideLayout).matches;
+const isWideLayoutOnServer = () => false;
+
 export function WeightTimelineWidget({
 	data,
 	profile,
-	logWeightBeforeWorkout = true,
+	today,
 }: WeightTimelineWidgetProps) {
-	const [mounted, setMounted] = useState(false);
-	const [isModalOpen, setIsModalOpen] = useState(false);
-	const [selectedDateStr, setSelectedDateStr] = useState<string>(() => {
-		const today = data.days.find((d) => d.isToday);
-		return today ? today.dateStr : format(new Date(), "yyyy-MM-dd");
-	});
+	const [showTrends, setShowTrends] = useState(false);
+	const trendsId = useId();
+	const wide = useSyncExternalStore(subscribeToLayout, isWideLayout, isWideLayoutOnServer);
+	const renderCharts = showTrends || wide;
+	const [selectedDateStr, setSelectedDateStr] = useState<string | null>(null);
 
 	const [viewRange, setViewRange] = useState<ViewRange>("7d");
 	const [allTimeData, setAllTimeData] = useState<WeightTrendData[]>([]);
 	const [allTimeLoading, setAllTimeLoading] = useState(false);
 	const [allTimeLoaded, setAllTimeLoaded] = useState(false);
-
-	useEffect(() => {
-		setMounted(true);
-	}, []);
 
 	const fetchAllTimeData = useCallback(async () => {
 		if (allTimeLoaded) return;
@@ -78,11 +85,7 @@ export function WeightTimelineWidget({
 		}
 	}, [viewRange, allTimeLoaded, fetchAllTimeData]);
 
-	const openModalForDate = (dateStr?: string) => {
-		const targetDate = dateStr || format(new Date(), "yyyy-MM-dd");
-		setSelectedDateStr(targetDate);
-		setIsModalOpen(true);
-	};
+	const openModalForDate = (dateStr = today) => setSelectedDateStr(dateStr);
 
 	// Goal and timeline calculation based on user's onboarding profile
 	const startingWeight = profile?.currentWeight ?? null;
@@ -164,47 +167,52 @@ export function WeightTimelineWidget({
 	const yMin = Math.max(0, Math.floor(minVal - 1));
 	const yMax = Math.ceil(maxVal + 1);
 
-	const isTodayLogged = data.days.some((d) => d.isToday && d.weight !== null);
-	const promoteWeightLog = !logWeightBeforeWorkout && !isTodayLogged;
+	const todayWeight = data.days.find((day) => day.dateStr === today)?.weight ?? null;
+	const latestWeight = todayWeight ?? currentWeight;
+	const weightValue = latestWeight === null ? "No weight logged" : `${latestWeight.toFixed(1)} kg`;
+	const weightNote = latestWeight === null ? undefined : todayWeight === null ? "Last log" : "Logged today";
 
 	return (
-		<section className="space-y-2.5">
-			{/* Widget Header */}
-			<div className="flex items-center justify-between">
-				<h2 className="text-[11px] font-medium text-foreground/25 uppercase tracking-[0.15em]">
-					Body Weight
-				</h2>
+		<section aria-label="Body weight" className="contents lg:block">
+			<CheckInRow
+				icon={Scale}
+				label="Body weight"
+				value={weightValue}
+				note={weightNote}
+				tone="weight"
+				action={todayWeight === null ? "Log" : "Edit"}
+				onAction={() => openModalForDate()}
+				expanded={showTrends}
+				detailsId={trendsId}
+				onToggle={() => setShowTrends((open) => !open)}
+			/>
+			<div id={trendsId} className={cn("col-span-2 space-y-2.5 rounded-[1.25rem] border border-orange-500/15 bg-orange-500/[0.035] px-3 pb-3 lg:rounded-none lg:border-0 lg:bg-transparent lg:p-0", !showTrends && "hidden lg:block")}>
+			<div className="flex min-h-11 items-center justify-between gap-2 border-t border-foreground/10 lg:min-h-0 lg:border-0">
+				<h3 className="text-sm font-semibold">Weight trend</h3>
 				<div className="flex items-center gap-2">
-					{/* View range toggle */}
-					<div className="flex bg-foreground/[0.03] p-0.5 rounded-lg border border-foreground/[0.06]">
-						{(["7d", "all"] as ViewRange[]).map((r) => (
-								<button
-									key={r}
-									type="button"
-									onClick={() => setViewRange(r)}
-									className={`px-2.5 py-1 rounded-md text-[9px] font-black uppercase tracking-wider transition-all ${
-										viewRange === r
-											? "bg-brand-primary text-black shadow-lg"
-											: "text-foreground/30 hover:text-foreground"
-									}`}>
-									{r === "7d" ? "Week" : "All"}
-								</button>
-							))}
+					<div className="flex rounded-lg border border-foreground/10 bg-foreground/5 p-0.5" aria-label="Weight trend period">
+						{(["7d", "all"] as const).map((range) => (
+							<button
+								key={range}
+								type="button"
+								aria-pressed={viewRange === range}
+								onClick={() => setViewRange(range)}
+								className={cn(
+									"min-h-8 rounded-md px-2.5 text-xs font-semibold",
+									viewRange === range ? "bg-brand-primary text-black" : "text-foreground/75 hover:text-foreground",
+								)}
+							>
+								{range === "7d" ? "Week" : "All"}
+							</button>
+						))}
 					</div>
 					<button
 						type="button"
 						onClick={() => openModalForDate()}
-						className={cn(
-							"inline-flex items-center gap-1.5 px-2.5 py-1 rounded-xl text-xs font-medium transition-all cursor-pointer",
-							promoteWeightLog
-								? "bg-brand-primary/15 hover:bg-brand-primary/25 border border-brand-primary/30 text-brand-primary font-semibold shadow-xs"
-								: "bg-foreground/[0.03] hover:bg-foreground/[0.07] border border-foreground/[0.06] text-foreground/35 hover:text-foreground",
-						)}>
-						<Plus className={cn("w-3 h-3", promoteWeightLog ? "text-brand-primary" : "text-foreground/30")} />
-						<span>Log weight</span>
-						{promoteWeightLog && (
-							<span className="w-1.5 h-1.5 rounded-full bg-brand-primary animate-pulse" />
-						)}
+						className="hidden items-center gap-1.5 rounded-lg px-2.5 py-2 text-sm font-semibold text-brand-primary hover:bg-brand-primary/10 lg:inline-flex"
+					>
+						<Plus aria-hidden="true" className="size-4" />
+						{todayWeight === null ? "Log weight" : "Edit weight"}
 					</button>
 				</div>
 			</div>
@@ -301,7 +309,7 @@ export function WeightTimelineWidget({
 
 					{/* ── 7-Day Chart ── */}
 					<div className="w-full h-[140px] -mx-2 relative">
-						{mounted ? (
+						{renderCharts ? (
 							<ResponsiveContainer width="100%" height="100%">
 								<AreaChart
 									data={chartData}
@@ -504,7 +512,7 @@ export function WeightTimelineWidget({
 						</div>
 					) : (
 						<div className="w-full h-[200px] -mx-2 relative">
-							{mounted && (
+							{renderCharts && (
 								<ResponsiveContainer width="100%" height="100%">
 									<AreaChart
 										data={allTimeData}
@@ -612,14 +620,18 @@ export function WeightTimelineWidget({
 				</GlassCard>
 			)}
 
-			{/* ── Log Weight Modal ── */}
-			<LogWeightModal
-				isOpen={isModalOpen}
-				onClose={() => setIsModalOpen(false)}
-				initialWeight={data.currentWeight}
-				initialDateStr={selectedDateStr}
-				days={data.days}
-			/>
+			</div>
+			{selectedDateStr && createPortal(
+				<LogWeightModal
+					isOpen
+					onClose={() => setSelectedDateStr(null)}
+					initialWeight={data.days.find((day) => day.dateStr === selectedDateStr)?.weight ?? currentWeight ?? startingWeight}
+					initialDateStr={selectedDateStr}
+					days={data.days}
+					onSuccess={() => setAllTimeLoaded(false)}
+				/>,
+				document.body,
+			)}
 		</section>
 	);
 }

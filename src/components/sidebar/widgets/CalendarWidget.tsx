@@ -1,102 +1,161 @@
 "use client";
 
-import { useState, useMemo } from "react";
-import { ChevronLeft, ChevronRight } from "lucide-react";
-import { GlassCard } from "@/components/ui/GlassCard";
-import { 
-  format, 
-  startOfMonth, 
-  endOfMonth, 
-  eachDayOfInterval, 
-  getDay, 
-  isSameDay, 
-  parseISO,
-  addMonths,
-  subMonths,
-  isFuture
-} from "date-fns";
+import { useId, useState, useTransition } from "react";
+import Link from "next/link";
+import { CalendarDays, Check, ChevronLeft, ChevronRight, Minus } from "lucide-react";
+import { getWorkoutCalendar } from "@/app/actions/workout-calendar";
 import { cn } from "@/lib/utils";
+import {
+  leadingWorkoutMonthDays,
+  shiftWorkoutMonth,
+  workoutMonthDays,
+  type WorkoutCalendarMonth,
+  type WorkoutCalendarStatus,
+} from "@/lib/workout-calendar";
 
-interface CalendarWidgetProps {
-  initialDates: string[];
-}
+const monthLabel = new Intl.DateTimeFormat("en-US", { month: "long", year: "numeric", timeZone: "UTC" });
+const dayLabel = new Intl.DateTimeFormat("en-US", { weekday: "long", month: "long", day: "numeric", year: "numeric", timeZone: "UTC" });
+const headings = ["Mon", "Tue", "Wed", "Thu", "Fri", "Sat", "Sun"];
 
-export function CalendarWidget({ initialDates }: CalendarWidgetProps) {
-  const [currentMonth, setCurrentMonth] = useState(new Date());
-  // In a real app, we'd fetch dates for the new month here. 
-  // For now we'll just use the initialDates as a mock.
-  const workoutDates = useMemo(() => initialDates.map(d => parseISO(d)), [initialDates]);
+const statusStyles = {
+  logged: { label: "Logged", cell: "border-emerald-500/30 bg-emerald-500/15", icon: "text-emerald-600 dark:text-emerald-400" },
+  skipped: { label: "Skipped", cell: "border-rose-500/30 bg-rose-500/15", icon: "text-rose-600 dark:text-rose-400" },
+  scheduled: { label: "Scheduled", cell: "border-brand-primary/25 bg-brand-primary/5", icon: "text-brand-primary" },
+};
 
-  const daysArr = useMemo(() => {
-    const start = startOfMonth(currentMonth);
-    const end = endOfMonth(currentMonth);
-    const days = eachDayOfInterval({ start, end });
-    
-    // Padding for first day of week
-    const firstDay = (getDay(start) + 6) % 7;
-    const padding = Array(firstDay).fill(null);
-    
-    return [...padding, ...days];
-  }, [currentMonth]);
+export function CalendarWidget({
+  initialCalendar,
+  initialToday,
+  embedded = false,
+}: {
+  initialCalendar: WorkoutCalendarMonth | null;
+  initialToday: string;
+  embedded?: boolean;
+}) {
+  const titleId = useId();
+  const [browsedMonth, setBrowsedMonth] = useState<WorkoutCalendarMonth | null>(null);
+  const [error, setError] = useState(false);
+  const [loading, startLoading] = useTransition();
 
-  const nextMonth = () => setCurrentMonth(addMonths(currentMonth, 1));
-  const prevMonth = () => setCurrentMonth(subMonths(currentMonth, 1));
+  const data = browsedMonth ?? initialCalendar;
+  const today = data?.today ?? initialToday;
+  const month = data?.month ?? today.slice(0, 7);
+  const displayedMonth = monthLabel.format(new Date(`${month}-01T00:00:00Z`));
 
-  const workoutsThisMonth = useMemo(() => {
-    return daysArr.filter(d => d && workoutDates.some(wd => isSameDay(wd, d))).length;
-  }, [daysArr, workoutDates]);
+  function showMonth(target: string) {
+    setError(false);
+    if (target === initialCalendar?.month) {
+      setBrowsedMonth(null);
+      return;
+    }
+    startLoading(async () => {
+      try {
+        setBrowsedMonth(await getWorkoutCalendar(target));
+      } catch {
+        setError(true);
+      }
+    });
+  }
 
   return (
-    <GlassCard className="p-4 space-y-4">
-      <div className="flex items-center justify-between">
-        <span className="text-[10px] font-black text-foreground/40 uppercase tracking-widest">
-          {format(currentMonth, "MMMM yyyy")}
-        </span>
-        <div className="flex items-center gap-1">
-          <button onClick={prevMonth} className="p-1 hover:bg-foreground/5 rounded-md transition-colors">
-            <ChevronLeft className="w-3 h-3 text-foreground/40" />
-          </button>
-          <button onClick={nextMonth} className="p-1 hover:bg-foreground/5 rounded-md transition-colors">
-            <ChevronRight className="w-3 h-3 text-foreground/40" />
-          </button>
+    <section aria-labelledby={titleId} className={cn("space-y-3", embedded ? "border-t border-foreground/10 pt-2" : "glass rounded-2xl p-4")}>
+      {!embedded && (
+        <div className="flex items-center gap-2">
+          <CalendarDays aria-hidden="true" className="size-4 shrink-0 text-brand-primary" />
+          <h2 id={titleId} className="text-sm font-bold text-foreground">Workout calendar</h2>
         </div>
+      )}
+
+      <div className={cn("flex items-center justify-between gap-2", !embedded && "border-t border-foreground/10 pt-2")}>
+        <button
+          type="button"
+          onClick={() => showMonth(shiftWorkoutMonth(month, -1))}
+          disabled={loading}
+          aria-label="Previous month"
+          className="grid size-9 shrink-0 place-items-center rounded-lg hover:bg-foreground/10 disabled:opacity-35">
+          <ChevronLeft aria-hidden="true" className="size-4" />
+        </button>
+        <span id={embedded ? titleId : undefined} aria-live="polite" className="text-center text-sm font-semibold tabular-nums">{displayedMonth}</span>
+        <button
+          type="button"
+          onClick={() => showMonth(shiftWorkoutMonth(month, 1))}
+          disabled={loading || month >= today.slice(0, 7)}
+          aria-label="Next month"
+          className="grid size-9 shrink-0 place-items-center rounded-lg hover:bg-foreground/10 disabled:opacity-35">
+          <ChevronRight aria-hidden="true" className="size-4" />
+        </button>
       </div>
 
-      <div className="grid grid-cols-7 gap-1 text-center">
-        {['M', 'T', 'W', 'T', 'F', 'S', 'S'].map((day, index) => (
-          <span key={index} className="text-[8px] font-black text-foreground/20 uppercase pb-1">{day}</span>
-        ))}
-        
-        {daysArr.map((day, idx) => {
-          if (!day) return <div key={`padding-${idx}`} className="aspect-square" />;
-          
-          const isWorkout = workoutDates.some(wd => isSameDay(wd, day));
-          const isToday = isSameDay(day, new Date());
-          const isFut = isFuture(day) && !isToday;
+      {loading && <p role="status" className="sr-only">Loading calendar</p>}
+      {(error || (!data && !loading)) && (
+        <div className="flex flex-wrap items-center justify-between gap-2 rounded-lg bg-foreground/5 px-3 py-2 text-xs">
+          <p role="alert">Couldn’t load the calendar.</p>
+          {!data && <button type="button" onClick={() => showMonth(month)} className="font-semibold text-brand-primary">Try again</button>}
+        </div>
+      )}
 
-          return (
-            <div 
-              key={day.toISOString()} 
-              className={cn(
-                "aspect-square rounded-lg flex items-center justify-center relative text-[10px] font-bold transition-all",
-                isFut ? "opacity-20" : "opacity-100",
-                isWorkout ? "bg-brand-primary text-black shadow-[0_0_10px_rgba(249,115,22,0.3)]" : "text-foreground/40 hover:bg-foreground/5"
-              )}
-            >
-              {format(day, "d")}
-              {isToday && !isWorkout && (
-                <div className="absolute inset-0 border border-brand-primary/40 rounded-lg" />
-              )}
-            </div>
-          );
-        })}
-      </div>
+      {data && (
+        <>
+          <div aria-busy={loading} className={cn("grid grid-cols-7 gap-1 text-center", loading && "opacity-50")}>
+            {headings.map((day) => (
+              <span key={day} className="pb-1 text-[10px] font-semibold text-foreground/55">{day}</span>
+            ))}
+            {Array.from({ length: leadingWorkoutMonthDays(month) }, (_, index) => (
+              <span key={`blank-${index}`} aria-hidden="true" />
+            ))}
+            {workoutMonthDays(month).map((day) => {
+              const status = data.days[day];
+              const style = status ? statusStyles[status] : undefined;
+              const date = new Date(`${day}T00:00:00Z`);
+              const label = `${dayLabel.format(date)} · ${style?.label ?? "No workout"}`;
+              const className = cn(
+                "flex min-h-8 flex-col items-center justify-center gap-0.5 rounded-lg border text-xs font-semibold tabular-nums leading-none",
+                style?.cell ?? "border-transparent bg-foreground/[0.03] text-foreground/65",
+                day === today && "ring-1 ring-brand-primary",
+              );
+              const cell = (
+                <>
+                  <span>{date.getUTCDate()}</span>
+                  {status && <CalendarMarker status={status} />}
+                </>
+              );
 
-      <div className="pt-2 border-t border-foreground/5">
-        <p className="text-[9px] font-bold text-foreground/40 uppercase tracking-tight text-center">
-          <span className="text-brand-primary">{workoutsThisMonth}</span> Workouts this month
-        </p>
-      </div>
-    </GlassCard>
+              return day <= today ? (
+                <Link
+                  key={day}
+                  href={`/workouts?date=${day}`}
+                  prefetch={false}
+                  aria-current={day === today ? "date" : undefined}
+                  aria-label={label}
+                  title={label}
+                  className={cn(className, "hover:border-brand-primary/60 focus-visible:outline-brand-primary")}>
+                  {cell}
+                </Link>
+              ) : (
+                <span key={day} title={label} className={className}>
+                  <span aria-hidden="true" className="contents">{cell}</span>
+                  <span className="sr-only">{label}</span>
+                </span>
+              );
+            })}
+          </div>
+          <div className="flex flex-wrap gap-x-3 gap-y-2 border-t border-foreground/10 pt-3 text-[11px] font-medium text-foreground/70">
+            {(["logged", "skipped", "scheduled"] as const).map((status) => (
+              <span key={status} className="inline-flex items-center gap-1.5">
+                <CalendarMarker status={status} />
+                {statusStyles[status].label}
+              </span>
+            ))}
+          </div>
+        </>
+      )}
+    </section>
   );
+}
+
+function CalendarMarker({ status }: { status: WorkoutCalendarStatus }) {
+  const className = statusStyles[status].icon;
+  if (status === "logged") return <Check aria-hidden="true" className={cn("size-2.5", className)} />;
+  if (status === "skipped") return <Minus aria-hidden="true" className={cn("size-2.5", className)} />;
+  return <span aria-hidden="true" className={cn("my-[3px] mx-[3px] size-1 rounded-full bg-current", className)} />;
 }

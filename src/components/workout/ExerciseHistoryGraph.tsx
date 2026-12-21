@@ -1,9 +1,9 @@
 "use client";
 
-import { useMemo } from "react";
+import { useId, useMemo } from "react";
 import {
   ResponsiveContainer,
-  AreaChart,
+  ComposedChart,
   Area,
   XAxis,
   YAxis,
@@ -24,6 +24,7 @@ export function ExerciseHistoryGraph({
   sessions,
   exerciseName,
 }: ExerciseHistoryGraphProps) {
+  const gradientId = useId();
   // Chronological order: oldest to newest
   const chartData = useMemo(() => {
     return [...sessions].reverse().map((s) => ({
@@ -38,7 +39,8 @@ export function ExerciseHistoryGraph({
   if (chartData.length === 0) return null;
 
   const minWeight = Math.min(...chartData.map((d) => d.weight));
-  const maxWeight = Math.max(...chartData.map((d) => d.weight));
+  const maxWeight = Math.max(...chartData.map((d) => Math.max(d.weight, d.estimated1RM ?? 0)));
+  const hasEstimated1RM = chartData.some((d) => d.estimated1RM !== null);
   const yDomainMin = Math.max(0, Math.floor(minWeight - 5));
   const yDomainMax = Math.ceil(maxWeight + 5);
 
@@ -55,10 +57,12 @@ export function ExerciseHistoryGraph({
               <span className="font-semibold text-[11px] text-foreground/60">Top Set:</span>
               <span>{data.weight}kg × {data.reps}</span>
             </div>
-            <div className="flex items-center justify-between gap-4 text-indigo-400">
-              <span className="font-semibold text-[11px] text-foreground/60">Est. 1RM:</span>
-              <span>~{data.estimated1RM}kg</span>
-            </div>
+            {data.estimated1RM !== null && (
+              <div className="flex items-center justify-between gap-4 text-indigo-400">
+                <span className="font-semibold text-[11px] text-foreground/60">Est. 1RM:</span>
+                <span>~{data.estimated1RM}kg</span>
+              </div>
+            )}
             <div className="text-[10px] text-foreground/40 font-medium pt-0.5 border-t border-foreground/5">
               {data.totalSets} {data.totalSets === 1 ? "set" : "sets"} logged
             </div>
@@ -70,7 +74,7 @@ export function ExerciseHistoryGraph({
   };
 
   return (
-    <div className="space-y-2 mb-4">
+    <div aria-label={`${exerciseName} history trend`} className="space-y-2 mb-4">
       <div className="flex items-center justify-between px-1">
         <div className="flex items-center space-x-2">
           <TrendingUp className="w-3.5 h-3.5 text-brand-primary" />
@@ -83,10 +87,12 @@ export function ExerciseHistoryGraph({
             <span className="w-2 h-2 rounded-full bg-[var(--brand-accent)] inline-block" />
             Top Weight (kg)
           </span>
-          <span className="flex items-center gap-1.5 text-indigo-400/80">
-            <span className="w-2 h-0.5 bg-indigo-400 inline-block" />
-            Est. 1RM
-          </span>
+          {hasEstimated1RM && (
+            <span className="flex items-center gap-1.5 text-indigo-400/80">
+              <span className="w-2 h-0.5 bg-indigo-400 inline-block" />
+              Est. 1RM
+            </span>
+          )}
         </div>
       </div>
 
@@ -103,12 +109,12 @@ export function ExerciseHistoryGraph({
         ) : (
           <div className="h-36 w-full">
             <ResponsiveContainer width="100%" height="100%">
-              <AreaChart
+              <ComposedChart
                 data={chartData}
-                margin={{ top: 8, right: 8, left: -20, bottom: 0 }}
+                margin={{ top: 8, right: 8, left: 0, bottom: 0 }}
               >
                 <defs>
-                  <linearGradient id="historyWeightGrad" x1="0" y1="0" x2="0" y2="1">
+                  <linearGradient id={gradientId} x1="0" y1="0" x2="0" y2="1">
                     <stop offset="5%" stopColor="var(--brand-accent)" stopOpacity={0.35} />
                     <stop offset="95%" stopColor="var(--brand-accent)" stopOpacity={0.0} />
                   </linearGradient>
@@ -141,7 +147,7 @@ export function ExerciseHistoryGraph({
                     fontWeight: 700,
                     className: "text-foreground/40",
                   }}
-                  width={36}
+                  width={30}
                 />
                 <Tooltip content={<CustomTooltip />} />
                 <Area
@@ -150,7 +156,8 @@ export function ExerciseHistoryGraph({
                   stroke="var(--brand-accent)"
                   strokeWidth={2.5}
                   fillOpacity={1}
-                  fill="url(#historyWeightGrad)"
+                  fill={`url(#${gradientId})`}
+                  isAnimationActive={false}
                   dot={{
                     r: 3,
                     fill: "var(--brand-accent)",
@@ -173,8 +180,9 @@ export function ExerciseHistoryGraph({
                   strokeWidth={1.5}
                   strokeDasharray="3 3"
                   dot={false}
+                  isAnimationActive={false}
                 />
-              </AreaChart>
+              </ComposedChart>
             </ResponsiveContainer>
           </div>
         )}

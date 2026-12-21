@@ -1,17 +1,18 @@
 "use client";
 
-import { useState, useEffect, useMemo, memo } from "react";
+import { useState, useEffect, memo } from "react";
 import { GlassCard } from "@/components/ui/GlassCard";
 import { ChevronDown, History } from "lucide-react";
 import { motion, AnimatePresence } from "framer-motion";
 import { getExerciseHistory, type ExerciseHistorySession } from "@/app/actions/exercise-history";
-import { type WorkoutMode } from "@/types/workout";
 import { cn } from "@/lib/utils";
 import { ExerciseHistoryGraph } from "./ExerciseHistoryGraph";
 
 type Props = {
   exerciseName: string;
-  mode: WorkoutMode;
+  exerciseId?: string;
+  beforeDate: string;
+  onCopySets?: (sets: ExerciseHistorySession["sets"]) => void;
   onPlateauDetected?: (
     detected: boolean,
     sessions: ExerciseHistorySession[],
@@ -20,7 +21,9 @@ type Props = {
 
 export const ExerciseHistoryCard = memo(function ExerciseHistoryCard({
   exerciseName,
-  mode,
+  exerciseId,
+  beforeDate,
+  onCopySets,
   onPlateauDetected,
 }: Props) {
   const [sessions, setSessions] = useState<ExerciseHistorySession[]>([]);
@@ -29,18 +32,13 @@ export const ExerciseHistoryCard = memo(function ExerciseHistoryCard({
   const [expandedIndices, setExpandedIndices] = useState<number[]>([]);
 
   useEffect(() => {
-    if (mode !== "LIVE_SESSION") {
-      setLoading(false);
-      return;
-    }
-
     let isMounted = true;
 
     async function fetchData() {
       setLoading(true);
       setError(false);
       try {
-        const result = await getExerciseHistory(exerciseName);
+        const result = await getExerciseHistory(exerciseName, { exerciseId, beforeDate });
         if (isMounted) {
           setSessions(result.sessions);
           if (onPlateauDetected) {
@@ -64,11 +62,9 @@ export const ExerciseHistoryCard = memo(function ExerciseHistoryCard({
     return () => {
       isMounted = false;
     };
-  }, [exerciseName, mode, onPlateauDetected]);
+  }, [exerciseName, exerciseId, beforeDate, onPlateauDetected]);
 
-  if (mode !== "LIVE_SESSION") return null;
-
-  const recentSessions = useMemo(() => sessions.slice(0, 5), [sessions]);
+  const recentSessions = sessions.slice(0, 5);
 
   const toggleExpand = (index: number) => {
     setExpandedIndices((prev) =>
@@ -107,9 +103,11 @@ export const ExerciseHistoryCard = memo(function ExerciseHistoryCard({
           </div>
         ) : (
           recentSessions.map((session, idx) => (
-            <div key={idx} className="border-b last:border-0 border-foreground/5">
+            <div key={session.day} className="border-b last:border-0 border-foreground/5">
               <button
+                type="button"
                 onClick={() => toggleExpand(idx)}
+                aria-expanded={expandedIndices.includes(idx)}
                 className="w-full flex items-center justify-between p-3 hover:bg-foreground/5 transition-colors rounded-xl text-left"
               >
                 <div className="flex flex-wrap items-center gap-x-4 gap-y-1 text-[11px] font-bold">
@@ -117,7 +115,9 @@ export const ExerciseHistoryCard = memo(function ExerciseHistoryCard({
                   <span className="text-foreground/60">{session.totalSets} sets</span>
                   <span className="text-foreground/60">{session.topSetReps} reps</span>
                   <span className="text-foreground">{session.topSetWeight}kg</span>
-                  <span className="text-brand-primary">~{session.estimated1RM}kg 1RM</span>
+                  {session.estimated1RM !== null && (
+                    <span className="text-brand-primary">~{session.estimated1RM}kg 1RM</span>
+                  )}
                 </div>
                 <div className={cn("transition-transform duration-200 shrink-0", expandedIndices.includes(idx) && "rotate-180")}>
                   <ChevronDown className="w-4 h-4 text-foreground/20" />
@@ -140,6 +140,14 @@ export const ExerciseHistoryCard = memo(function ExerciseHistoryCard({
                           <span className="font-bold text-foreground/80">{set.weight}kg × {set.reps}</span>
                         </div>
                       ))}
+                      {onCopySets && (
+                        <button
+                          type="button"
+                          onClick={() => onCopySets(session.sets)}
+                          className="rounded-lg border border-brand-primary/30 px-3 py-2 text-xs font-semibold text-brand-primary hover:bg-brand-primary/10">
+                          Copy weight and reps
+                        </button>
+                      )}
                     </div>
                   </motion.div>
                 )}
@@ -151,3 +159,21 @@ export const ExerciseHistoryCard = memo(function ExerciseHistoryCard({
     </div>
   );
 });
+
+export function ExpandableExerciseHistory(props: Omit<Props, "onPlateauDetected" | "onCopySets">) {
+  const [expanded, setExpanded] = useState(false);
+
+  return (
+    <div className="border-t border-foreground/5 px-4 py-2 md:px-5">
+      <button
+        type="button"
+        aria-expanded={expanded}
+        onClick={() => setExpanded(!expanded)}
+        className="flex w-full items-center justify-between rounded-lg py-2 text-left text-xs font-semibold text-foreground/70 hover:text-foreground">
+        Exercise history
+        <ChevronDown aria-hidden="true" className={cn("size-4", expanded && "rotate-180")} />
+      </button>
+      {expanded && <ExerciseHistoryCard {...props} />}
+    </div>
+  );
+}

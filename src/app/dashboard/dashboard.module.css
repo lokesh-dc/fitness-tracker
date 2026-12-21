@@ -1,0 +1,35 @@
+.hero {
+	position: relative;
+	isolation: isolate;
+	overflow: hidden;
+	background-color: #15110f;
+	background-image: radial-gradient(ellipse at 95% 36%, #4d2819, transparent 70%),
+		linear-gradient(120deg, #121011 20%, #291a16);
+	box-shadow: 0 12px 32px -20px #100905a6, inset 0 1px 0 #ffffff14;
+}
+
+.heroArtwork {
+	position: absolute;
+	inset: 0;
+	pointer-events: none;
+}
+
+.heroArtwork::after {
+	content: "";
+	position: absolute;
+	inset: 0;
+	background-image: linear-gradient(90deg, #160f0d 0%, #160f0df5 22%, #160f0d80 49%, transparent 80%),
+		linear-gradient(0deg, #160f0dc9, transparent 46%);
+}
+
+.heroIdle {
+	background-image: radial-gradient(ellipse at 85% 15%, #432920, transparent 72%),
+		linear-gradient(120deg, #141113, #1c171a);
+}
+
+@media (min-width: 48rem) {
+	.heroArtwork::after {
+		background-image: linear-gradient(90deg, #160f0d 10%, #160f0df0 28%, #160f0d60 60%, transparent 91%),
+			linear-gradient(0deg, #160f0dae, transparent 38%);
+	}
+}

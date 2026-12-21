@@ -233,6 +233,15 @@ body.hide-mobile-nav #mobile-bottom-nav {
   display: none !important;
 }
 
+html:has([data-mobile-navigation][open]) {
+  overflow: hidden;
+}
+
+@keyframes mobile-menu-enter {
+  from { transform: translateX(-100%); }
+  to { transform: translateX(0); }
+}
+
 /* Demo Mode Global Offsets */
 .demo-active {
   padding-top: 44px;

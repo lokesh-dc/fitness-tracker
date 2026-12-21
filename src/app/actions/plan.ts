@@ -15,6 +15,7 @@ import {
 } from "date-fns";
 import { toLocalDayString, toUTCStartOfDay } from "@/lib/day-boundary";
 import { getUserToday } from "@/lib/user-day";
+import { shiftDay } from "@/lib/calendar-week";
 import { buildPlanReportData, type ReportLog, type ReportTemplate } from "@/lib/reports/plan-report";
 import { 
   ActivePlanProgress, 
@@ -254,35 +255,35 @@ export async function getUserPlanSummary(includeDeleted: boolean = false) {
   }
 }
 
-export async function getActivePlanInfo() {
+export async function getActivePlanInfo(referenceDay?: string) {
   try {
     const session = await getServerSession(authOptions);
-    if (!session?.user) return null;
-    const userId = new ObjectId((session.user as any).id);
+    const id = (session?.user as { id?: string } | undefined)?.id;
+    if (!id) return null;
 
+    const today = referenceDay ?? await getUserToday();
+    const userId = new ObjectId(id);
     const db = await getDb();
-    const activePlan = await db.collection("PlanDocument").findOne(
-      { userId, status: { $nin: ['draft', 'deleted'] } },
-      { sort: { startDate: -1 } }
-    ) as any;
-
+    const plans = db.collection<Pick<PlanDocument, "startDate" | "numWeeks" | "name"> & { userId: ObjectId; status?: string }>("PlanDocument");
+    const filter = { userId, status: { $nin: ["draft", "deleted"] } };
+    const started = await plans.findOne(
+      { ...filter, startDate: { $lte: today } },
+      { sort: { startDate: -1, _id: -1 } },
+    );
+    const startedHasEnded = started && today >= shiftDay(started.startDate, started.numWeeks * 7);
+    const upcoming = !started || startedHasEnded
+      ? await plans.findOne({ ...filter, startDate: { $gt: today } }, { sort: { startDate: 1, _id: -1 } })
+      : null;
+    const activePlan = upcoming ?? started;
     if (!activePlan) return null;
-
-    const start = new Date(activePlan.startDate + "T00:00:00");
-    const end = new Date(start);
-    end.setDate(end.getDate() + activePlan.numWeeks * 7);
-    const now = new Date();
-
-    const isCompleted = now > end;
-    const hasStarted = now >= start;
 
     return {
       id: activePlan._id.toString(),
-      name: activePlan.name,
+      name: activePlan.name || "Training plan",
       startDate: activePlan.startDate,
       numWeeks: activePlan.numWeeks,
-      isCompleted,
-      hasStarted
+      isCompleted: activePlan === started && Boolean(startedHasEnded),
+      hasStarted: activePlan.startDate <= today,
     };
   } catch (error) {
     console.error("Error fetching active plan info:", error);

@@ -1,12 +1,13 @@
 "use client";
 
-import { useEffect, useRef, useState } from "react";
+import { useEffect, useId, useRef, useState } from "react";
 import { createPortal } from "react-dom";
 import { AnimatePresence, motion, useReducedMotion } from "framer-motion";
 import { Moon, X } from "lucide-react";
-import { GlassCard } from "@/components/ui/GlassCard";
 import { getSleepEntries, saveSleepEntry, type SleepEntry } from "@/app/actions/sleep";
 import { SleepTimeRange } from "./SleepTimeRange";
+import { CheckInRow } from "./CheckInRow";
+import { cn } from "@/lib/utils";
 import { minutesToTime, sleepHours } from "@/lib/sleep-time";
 
 const labels = ["", "Very poor", "Poor", "Okay", "Good", "Great"];
@@ -59,6 +60,8 @@ export function SleepTracker() {
   const [quality, setQuality] = useState(3);
   const [editing, setEditing] = useState(false);
   const [result, setResult] = useState<SleepEntry | null>(null);
+  const [showTrends, setShowTrends] = useState(false);
+  const trendsId = useId();
   const [range, setRange] = useState<7 | 30>(7);
   const [loading, setLoading] = useState(true);
   const [saving, setSaving] = useState(false);
@@ -95,6 +98,14 @@ export function SleepTracker() {
 
   const selected = entries.find((entry) => entry.date === date);
   const todayEntry = entries.find((entry) => entry.date === today);
+  const latestEntry = entries.filter((entry) => entry.date <= today).reduce<SleepEntry | undefined>(
+    (latest, entry) => !latest || entry.date > latest.date ? entry : latest,
+    undefined,
+  );
+  const sleepValue = loading ? "Loading…" : latestEntry ? duration(latestEntry.hours) : "No sleep logged";
+  const sleepNote = latestEntry
+    ? [labels[latestEntry.quality], todayEntry ? null : "Last log"].filter(Boolean).join(" · ")
+    : undefined;
   const days = today ? Array.from({ length: range }, (_, index) => {
     const day = new Date(`${today}T12:00:00`);
     day.setDate(day.getDate() - (range - index - 1));
@@ -139,31 +150,63 @@ export function SleepTracker() {
   }
 
   return (
-    <section aria-labelledby="sleep-heading">
-      <GlassCard className="border-indigo-400/20 bg-gradient-to-br from-indigo-500/[0.08] to-transparent">
-        <div className="flex items-center justify-between gap-3">
+    <section aria-label="Sleep" className="contents lg:block">
+      <CheckInRow
+        icon={Moon}
+        label="Sleep"
+        value={sleepValue}
+        note={sleepNote}
+        tone="sleep"
+        action={todayEntry ? "Edit" : "Log"}
+        onAction={() => openEditor(today)}
+        disabled={loading}
+        expanded={showTrends}
+        detailsId={trendsId}
+        onToggle={() => setShowTrends((open) => !open)}
+      />
+      <div
+        id={trendsId}
+        className={cn(
+          "col-span-2 min-w-0 rounded-[1.25rem] border border-indigo-700/15 bg-gradient-to-br from-indigo-500/[0.09] to-indigo-500/[0.025] p-3.5 dark:border-indigo-300/15 lg:glass lg:rounded-2xl lg:p-5",
+          !showTrends && "hidden lg:block",
+        )}
+      >
+        <div className="hidden items-center justify-between gap-3 lg:flex">
           <div className="flex items-center gap-3">
             <div className="flex h-10 w-10 items-center justify-center rounded-2xl bg-indigo-500/15 text-indigo-400"><Moon className="h-5 w-5" /></div>
             <div><h2 id="sleep-heading" className="text-sm font-semibold">Sleep tracker</h2><p className="mt-0.5 text-xs text-foreground/50">Log sleep for the day you woke up</p></div>
           </div>
           <button type="button" onClick={() => openEditor(today)} disabled={loading} className="rounded-xl bg-indigo-500/15 px-3 py-2 text-xs font-semibold text-indigo-400 disabled:opacity-50">{todayEntry ? "Edit" : "Log sleep"}</button>
         </div>
-        <div className="mt-4"><p className="text-sm text-foreground/70">{loading ? "Loading sleep..." : todayEntry ? `Today: ${duration(todayEntry.hours)} · ${labels[todayEntry.quality]}` : "How did you sleep last night?"}</p>{todayEntry?.bedtime && todayEntry.wakeTime && <p className="mt-1 text-xs text-foreground/45">{todayEntry.bedtime} – {todayEntry.wakeTime}</p>}</div>
+        <div className="mt-4 hidden lg:block"><p className="text-sm text-foreground/70">{loading ? "Loading sleep..." : todayEntry ? `Today: ${duration(todayEntry.hours)} · ${labels[todayEntry.quality]}` : "How did you sleep last night?"}</p>{todayEntry?.bedtime && todayEntry.wakeTime && <p className="mt-1 text-xs text-foreground/45">{todayEntry.bedtime} – {todayEntry.wakeTime}</p>}</div>
         {!editing && error && <p role="alert" className="mt-3 text-xs text-red-400">{error}</p>}
-        <div className="mt-4 flex items-center justify-between gap-3 border-t border-foreground/5 pt-4">
-          <p className="text-xs font-semibold text-foreground/60">Your last {range} days</p>
-          <div className="flex rounded-xl bg-foreground/5 p-1" aria-label="Sleep overview period">
-            {([7, 30] as const).map((period) => <button key={period} type="button" onClick={() => setRange(period)} aria-pressed={range === period} className={`rounded-lg px-3 py-1.5 text-xs font-semibold transition-colors ${range === period ? "bg-indigo-500 text-white" : "text-foreground/50"}`}>{period === 7 ? "Week" : "Month"}</button>)}
+        <div className="flex items-center justify-between gap-2 lg:mt-4 lg:border-t lg:border-foreground/10 lg:pt-4">
+          <h3 className="text-sm font-semibold">Sleep trends</h3>
+          <div className="flex rounded-full border border-foreground/10 bg-foreground/5 p-0.5" role="group" aria-label="Sleep overview period">
+            {([7, 30] as const).map((period) => (
+              <button
+                key={period}
+                type="button"
+                onClick={() => setRange(period)}
+                aria-pressed={range === period}
+                className={cn(
+                  "min-h-9 rounded-full px-2.5 text-xs font-semibold transition-colors sm:px-3",
+                  range === period ? "bg-indigo-600 text-white dark:bg-indigo-400/20 dark:text-indigo-100" : "text-foreground/75 hover:bg-foreground/5",
+                )}
+              >
+                {period === 7 ? "Week" : "Month"}
+              </button>
+            ))}
           </div>
         </div>
         {loading ? <p className="mt-5 text-sm text-foreground/50">Loading sleep overview...</p> : error && !editing ? <p className="mt-5 text-sm text-foreground/50">Sleep overview is unavailable.</p> : logged.length === 0 ? <p className="mt-5 text-sm text-foreground/50">No sleep logged in the last {range} days. Log a night to see your trends.</p> : <>
-          <div className="mt-5 grid grid-cols-3 gap-3">
+          <div className="mt-4 grid grid-cols-3 gap-2 border-t border-foreground/10 pt-3 sm:gap-3">
             <div><p className="text-[11px] text-foreground/50">Avg. sleep</p><p className="mt-1 text-lg font-bold tabular-nums">{duration(averageHours!)}</p></div>
             <div><p className="text-[11px] text-foreground/50">Avg. quality</p><p className="mt-1 text-lg font-bold tabular-nums">{averageQuality!.toFixed(1)}<span className="text-xs font-normal text-foreground/40"> / 5</span></p></div>
             <div><p className="text-[11px] text-foreground/50">Nights logged</p><p className="mt-1 text-lg font-bold tabular-nums">{logged.length}<span className="text-xs font-normal text-foreground/40"> / {range}</span></p></div>
           </div>
-          <div className="mt-5 overflow-x-auto pb-1">
-            <div className="relative" style={{ minWidth: range === 30 ? 600 : 280 }} aria-label={`Sleep duration for the last ${range} days`}>
+          <div className="mt-4 overflow-x-auto pb-1">
+            <div className={cn("relative", range === 30 && "min-w-[600px]")} aria-label={`Sleep duration for the last ${range} days`}>
               <div className="relative h-28">
                 <svg viewBox={`0 0 ${range * 40} 112`} preserveAspectRatio="none" className="pointer-events-none absolute inset-0 h-full w-full overflow-visible" aria-hidden="true">
                   {[0, 0.5, 1].map((fraction) => <line key={fraction} x1="20" x2={range * 40 - 20} y1={8 + fraction * 96} y2={8 + fraction * 96} stroke="currentColor" className="text-foreground/10" strokeDasharray="3 4" />)}
@@ -179,9 +222,9 @@ export function SleepTracker() {
               <div className="flex">{days.map(({ key, day }) => <span key={key} className="min-w-0 flex-1 text-center text-[10px] text-foreground/40">{range === 7 ? day.toLocaleDateString(undefined, { weekday: "short" }).slice(0, 2) : day.getDate() === 1 || key === days[0].key || key === today ? day.getDate() : ""}</span>)}</div>
             </div>
           </div>
-          <p className="mt-2 text-[11px] text-foreground/40">Hours slept (scale: 0–{chartMax}h). Gaps indicate missing logs. Tap a day to log or edit; averages use logged nights only.</p>
+          <p className="mt-2 text-xs leading-relaxed text-foreground/65">Tap a day to log or edit. Gaps show missing entries.</p>
         </>}
-      </GlassCard>
+      </div>
       {typeof document !== "undefined" && createPortal(
         <AnimatePresence>
           {editing && <div className="fixed inset-0 z-[100] flex items-end justify-center sm:items-center">

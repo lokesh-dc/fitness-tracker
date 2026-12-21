@@ -5,6 +5,8 @@ import {
 	saveWorkoutSession,
 	saveBodyWeight,
 	saveSingleExerciseLog,
+	getLastExerciseSetsBulk,
+	type LastExerciseSets,
 } from "@/app/actions/logs";
 import {
 	saveCustomWorkoutPlan,
@@ -62,6 +64,11 @@ import ExerciseSwapModal from "./ExerciseSwapModal";
 import { useCoachMarks } from "@/hooks/useCoachMarks";
 import { CoachMarkOverlay } from "./onboarding/CoachMarkOverlay";
 import { FirstWorkoutSummary } from "./onboarding/FirstWorkoutSummary";
+import {
+	exerciseNameKey,
+	findWorkoutExercise,
+	getWorkoutExerciseAlternatives,
+} from "@/lib/workout-exercises";
 
 const DAYS = [
 	"Sunday",
@@ -157,7 +164,7 @@ interface WorkoutSessionProps {
 	initialBodyWeight?: number | null;
 	initialWorkoutLog?: WorkoutLog | null;
 	initialPRs?: Record<string, { weight: number; reps: number }>;
-	lastSessionSets?: Record<string, { weight: number; reps: number }[]>;
+	lastSessionSets?: Record<string, LastExerciseSets[]>;
 	date?: string;
 	mode?: WorkoutMode;
 	userDefaultRest?: number;
@@ -193,10 +200,11 @@ export default function WorkoutSession({
 	const [activeMode, setActiveMode] = useState<WorkoutMode>(mode);
 	const [showFirstWorkoutSummary, setShowFirstWorkoutSummary] = useState(false);
 	const coachMarks = useCoachMarks(tour && activeMode === "LIVE_SESSION");
-	const [step, setStep] = useState<number>(0);
+	const [step, setStep] = useState(mode === "MANUAL_LOG" && initialWorkoutLog?.exercises?.length ? 2 : 0);
 	const [activeExerciseIndex, setActiveExerciseIndex] = useState<number | null>(
 		null,
 	);
+	const firstWeightInput = useRef<HTMLInputElement>(null);
 
 	function getPrefilledSets(
 		ex: {
@@ -207,22 +215,26 @@ export default function WorkoutSession({
 			lastWeight?: number;
 		},
 		modeForSets: WorkoutMode = activeMode,
+		history = lastSessionSets,
 	) {
 		const exKey = ex.exerciseId;
 		const exNameKey = ex.name?.toLowerCase().trim();
 		const pastSets =
-			(exKey && lastSessionSets?.[exKey]) ||
-			(exNameKey && lastSessionSets?.[exNameKey]) ||
-			(ex.name && lastSessionSets?.[ex.name]);
+			(exKey && history[exKey]) ||
+			(exNameKey && history[exNameKey]) ||
+			(ex.name && history[ex.name]);
 
 		if (pastSets && pastSets.length > 0) {
+			if (modeForSets === "MANUAL_LOG") {
+				return pastSets.map((set) => ({ ...set, completed: true }));
+			}
 			const totalCount = Math.max(ex.targetSets || 1, pastSets.length);
 			return Array.from({ length: totalCount }).map((_, idx) => {
 				const pastSet = pastSets[idx] || pastSets[pastSets.length - 1];
 				return {
 					weight: pastSet.weight || 0,
 					reps: pastSet.reps || ex.targetReps || 0,
-					completed: modeForSets === "MANUAL_LOG",
+					completed: false,
 				};
 			});
 		}
@@ -234,7 +246,27 @@ export default function WorkoutSession({
 		}));
 	}
 
-	const initialExercises = (() => {
+	function buildCustomWorkoutExercise(name: string, index: number, history = lastSessionSets): Exercise {
+		const definition = findWorkoutExercise(allExercises, name);
+		const exerciseId = definition?.id || `custom-${index}-${Date.now()}`;
+		const sets = getPrefilledSets({ exerciseId, name, targetSets: 3, targetReps: 10 }, activeMode, history);
+		const pr = initialPRs[exerciseId] ?? initialPRs[name];
+		return {
+			exerciseId,
+			name,
+			targetSets: sets.length,
+			targetReps: sets[0]?.reps || 10,
+			lastWeight: sets[0]?.weight || 0,
+			pr: pr?.weight || 0,
+			prReps: pr?.reps || 0,
+			restDuration: 90,
+			unit: definition?.unit || "reps",
+			isDone: false,
+			sets,
+		};
+	}
+
+	const [exercises, setExercises] = useState<Exercise[]>(() => {
 		const loggedExs = initialWorkoutLog?.exercises;
 		const hasLog = Array.isArray(loggedExs) && loggedExs.length > 0;
 
@@ -256,8 +288,8 @@ export default function WorkoutSession({
 					...(tpl ? { ...tpl } : {}),
 					exerciseId: le.exerciseId || tpl?.exerciseId || "",
 					name: le.name,
-					targetSets: tpl?.targetSets ?? 3,
-					targetReps: tpl?.targetReps ?? 10,
+					targetSets: tpl?.targetSets ?? (le.sets?.length || 3),
+					targetReps: tpl?.targetReps ?? (Number(le.sets?.[0]?.reps) || 10),
 					lastWeight: 0,
 					pr:
 						initialPRs[le.exerciseId]?.weight ||
@@ -269,12 +301,21 @@ export default function WorkoutSession({
 					unit: "reps",
 					isDone: true,
 					isSkipped: !!le.isSkipped,
-					sets: (le.sets || []).map((s) => ({ ...s })),
+					sets: (le.sets || []).map((set) => ({
+						weight: Number(set.weight) || 0,
+						reps: Number(set.reps) || 0,
+						completed: set.completed ?? (mode === "MANUAL_LOG" && !le.isSkipped),
+					})),
 				} as Exercise;
 			});
 
 			if (!initialWorkoutLog?.completedAt) {
-				for (const t of template?.exercises || []) {
+				const pending = customExerciseNames?.length
+					? customExerciseNames.map((name, index) =>
+							template?.exercises.find((ex) => exerciseNameKey(ex.name) === exerciseNameKey(name)) ??
+							buildCustomWorkoutExercise(name, index))
+					: template?.exercises || [];
+				for (const t of pending) {
 					const alreadyThere = built.some(
 						(b) =>
 							b.exerciseId === t.exerciseId ||
@@ -298,25 +339,7 @@ export default function WorkoutSession({
 		}
 
 		if (customExerciseNames && customExerciseNames.length > 0) {
-			return customExerciseNames.map((name, idx) => {
-				const sets = getPrefilledSets(
-					{ name, targetSets: 3, targetReps: 10 },
-					activeMode,
-				);
-				return {
-					exerciseId: "custom-" + idx + "-" + Date.now(),
-					name,
-					targetSets: sets.length,
-					targetReps: sets[0]?.reps || 10,
-					lastWeight: sets[0]?.weight || 0,
-					pr: initialPRs[name]?.weight || 0,
-					prReps: initialPRs[name]?.reps || 0,
-					restDuration: 90,
-					unit: "reps" as const,
-					isDone: false,
-					sets,
-				};
-			});
+			return customExerciseNames.map((name, index) => buildCustomWorkoutExercise(name, index));
 		}
 		if (template?.exercises) {
 			return template.exercises.map((ex) => {
@@ -344,9 +367,7 @@ export default function WorkoutSession({
 			});
 		}
 		return [];
-	})();
-
-	const [exercises, setExercises] = useState<Exercise[]>(initialExercises);
+	});
 	const [bodyWeight, setBodyWeight] = useState<number>(effectiveBodyWeight);
 	const [updateTemplate, setUpdateTemplate] = useState(false);
 	const [isSubmitting, setIsSubmitting] = useState(false);
@@ -387,7 +408,7 @@ export default function WorkoutSession({
 	const isLastWarmup = warmupIndex === warmupMovements.length - 1;
 
 	const splitName =
-		template?.splitName || (hasChangedWorkout ? "Custom Workout" : "Workout");
+		initialWorkoutLog?.splitName || template?.splitName || (hasChangedWorkout ? "Custom Workout" : "Workout");
 	const dayOfWeek = template?.dayOfWeek ?? new Date().getDay();
 	const weekNumber = template?.weekNumber || 1;
 
@@ -509,13 +530,16 @@ export default function WorkoutSession({
 		if (isMerged) return; // merged sessions never resume from draft
 		const draft = loadDraft(effectiveDate);
 		if (!draft || draft.exercises.length === 0) return;
+		const savedAt = initialWorkoutLog?.updatedAt ?? initialWorkoutLog?.completedAt ?? initialWorkoutLog?.createdAt;
+		if (savedAt && draft.updatedAt <= new Date(savedAt).getTime()) return;
 		setExercises(draft.exercises);
 		if (typeof draft.step === "number") {
 			setStep(draft.step === 1 && !logWeightBeforeWorkout ? 2 : draft.step);
 		}
 		if (
 			draft.activeExerciseIndex !== null &&
-			draft.activeExerciseIndex !== undefined
+			draft.activeExerciseIndex !== undefined &&
+			draft.exercises[draft.activeExerciseIndex]
 		) {
 			setActiveExerciseIndex(draft.activeExerciseIndex);
 		}
@@ -523,8 +547,8 @@ export default function WorkoutSession({
 		if (typeof draft.hasChangedWorkout === "boolean") {
 			setHasChangedWorkout(draft.hasChangedWorkout);
 		}
-		if (draft.activeMode) setActiveMode(draft.activeMode);
-	}, [effectiveDate, isMerged]);
+		if (draft.activeMode && mode !== "MANUAL_LOG") setActiveMode(draft.activeMode);
+	}, [effectiveDate, initialWorkoutLog, isMerged, logWeightBeforeWorkout, mode]);
 
 	// Persist the current session state whenever it changes.
 	useEffect(() => {
@@ -732,70 +756,50 @@ export default function WorkoutSession({
 		});
 	};
 
-	// "OR" alternatives — swap this exercise for another when the equipment /
-	// setup isn't available (e.g. incline bench press → chest press machine).
-	// Merges curated library alternatives with plan-level user alternatives.
-	// Already-in-plan exercises are excluded so you never swap in a duplicate.
-	const getExerciseAlternatives = (ex: Exercise): ExerciseDefinition[] => {
-		const def = allExercises.find(
-			(d) => d.name.toLowerCase() === ex.name.toLowerCase(),
-		);
-		const byLower = new Map(allExercises.map((d) => [d.name.toLowerCase(), d]));
-		const inPlan = new Set(
-			exercises
-				.map((e) => e.name.toLowerCase())
-				.filter((n) => n !== ex.name.toLowerCase()),
-		);
-		const names: string[] = [];
-		for (const name of [
-			...(ex.alternatives || []),
-			...(def?.alternatives || []),
-		]) {
-			const lower = name.toLowerCase();
-			if (lower !== ex.name.toLowerCase() && !names.includes(lower)) {
-				names.push(lower);
-			}
-		}
-		return names
-			.map((lower) => byLower.get(lower))
-			.filter((d): d is ExerciseDefinition => {
-				if (!d) return false;
-				return !inPlan.has(d.name.toLowerCase());
-			});
-	};
+	const workoutNames = useMemo(() => exercises.map((exercise) => exercise.name), [exercises]);
+	const swapAlternatives = useMemo(
+		() => exercises.map((exercise) => getWorkoutExerciseAlternatives(exercise, workoutNames, allExercises)),
+		[allExercises, exercises, workoutNames],
+	);
+	const canSwap = (exercise: Exercise, index: number) =>
+		swapAlternatives[index].length > 0 && !exercise.isDone && !exercise.isSkipped &&
+		(activeMode !== "LIVE_SESSION" || !exercise.sets.some((set) => set.completed));
 
 	const handleSwapExercise = (index: number, newName: string) => {
+		const definition = findWorkoutExercise(allExercises, newName);
+		if (!definition) return;
+		const pr = initialPRs[definition.id || ""] ?? initialPRs[definition.name];
+		const newKey = exerciseNameKey(definition.name);
 		setExercises((prev) => {
-			const next = [...prev];
-			const target = { ...next[index] };
-			target.name = newName;
-			const def = allExercises.find(
-				(d) => d.name.toLowerCase() === newName.toLowerCase(),
-			);
-			if (def?.id) target.exerciseId = def.id;
-			target.isDone = false;
-			target.isSkipped = false;
-			target.pr = 0;
-			target.prReps = 0;
-			target.lastWeight = 0;
+			const current = prev[index];
+			if (!current || !canSwap(current, index) || prev.some((exercise) => exerciseNameKey(exercise.name) === newKey)) return prev;
+			const target: Exercise = {
+				exerciseId: definition.id || definition.name,
+				name: definition.name,
+				targetSets: current.targetSets,
+				targetReps: current.targetReps,
+				unit: definition.unit || "reps",
+				restDuration: current.restDuration,
+				alternatives: current.alternatives,
+				pr: pr?.weight || 0,
+				prReps: pr?.reps || 0,
+				sets: [],
+			};
 			target.sets = getPrefilledSets(target, activeMode);
-			next[index] = target;
-			return next;
+			target.lastWeight = target.sets[0]?.weight || 0;
+			return prev.map((exercise, idx) => idx === index ? target : exercise);
 		});
 		setSwapIndex(null);
 	};
 
-	const swapModal = (
+	const swapExercise = swapIndex === null ? undefined : exercises[swapIndex];
+	const swapModal = swapIndex !== null && swapExercise && canSwap(swapExercise, swapIndex) && (
 		<ExerciseSwapModal
-			open={swapIndex !== null}
-			currentName={swapIndex !== null ? exercises[swapIndex]?.name || "" : ""}
-			alternatives={
-				swapIndex !== null ? getExerciseAlternatives(exercises[swapIndex]) : []
-			}
+			key={`${swapIndex}-${swapExercise.name}`}
+			currentName={swapExercise.name}
+			alternatives={swapAlternatives[swapIndex]}
 			onClose={() => setSwapIndex(null)}
-			onSwap={(name) =>
-				swapIndex !== null && handleSwapExercise(swapIndex, name)
-			}
+			onSwap={(name) => handleSwapExercise(swapIndex, name)}
 		/>
 	);
 
@@ -956,107 +960,66 @@ export default function WorkoutSession({
 		}
 	};
 
-	const handleChangeWorkout = async (selectedNames: string[]) => {
-		try {
-			if (selectedNames.length === 0 && template?.exercises) {
-				await deleteCustomWorkoutPlan(effectiveDate);
-				const restoredExercises: Exercise[] = template.exercises.map((ex) => {
-					const loggedEx = initialWorkoutLog?.exercises?.find(
-						(le: any) =>
-							(ex.exerciseId && le.exerciseId === ex.exerciseId) ||
-							(le.name &&
-								ex.name &&
-								le.name.toLowerCase() === ex.name.toLowerCase()),
-					);
-					return {
-						...ex,
-						sets: loggedEx ? loggedEx.sets : getPrefilledSets(ex, activeMode),
-						pr:
-							initialPRs[ex.exerciseId]?.weight ||
-							initialPRs[ex.name]?.weight ||
-							0,
-						prReps:
-							initialPRs[ex.exerciseId]?.reps || initialPRs[ex.name]?.reps || 0,
-						isDone: !!loggedEx,
-					};
-				});
-				setExercises(restoredExercises);
-				setHasChangedWorkout(false);
-				return;
-			}
-
-			if (selectedNames.length === 0) {
-				await deleteCustomWorkoutPlan(effectiveDate);
-				setExercises([]);
-				setHasChangedWorkout(false);
-				return;
-			}
-
-			await saveCustomWorkoutPlan(selectedNames, effectiveDate);
-
-			const currentNames = exercises.map((ex) => ex.name);
-			const namesToKeep = currentNames.filter((n) => selectedNames.includes(n));
-			const namesToAdd = selectedNames.filter((n) => !currentNames.includes(n));
-
-			const keptExercises = exercises.filter((ex) =>
-				namesToKeep.includes(ex.name),
+	function restorePlannedWorkout() {
+		const restored = (template?.exercises ?? []).map((exercise) => {
+			const logged = initialWorkoutLog?.exercises?.find(
+				(entry) => (exercise.exerciseId && entry.exerciseId === exercise.exerciseId) ||
+					(entry.name && exerciseNameKey(entry.name) === exerciseNameKey(exercise.name)),
 			);
-			const newExercises: Exercise[] = namesToAdd.map((name, idx) => {
-				const sets = getPrefilledSets(
-					{ name, targetSets: 3, targetReps: 10 },
-					activeMode,
-				);
-				return {
-					exerciseId: "custom-" + idx + "-" + Date.now(),
-					name,
-					targetSets: sets.length,
-					targetReps: sets[0]?.reps || 10,
-					lastWeight: sets[0]?.weight || 0,
-					pr: 0,
-					prReps: 0,
-					restDuration: 90,
-					unit: "reps" as const,
-					sets,
-				};
-			});
+			const pr = initialPRs[exercise.exerciseId] ?? initialPRs[exercise.name];
+			return {
+				...exercise,
+				sets: logged?.sets ?? getPrefilledSets(exercise, activeMode),
+				pr: pr?.weight || 0,
+				prReps: pr?.reps || 0,
+				isDone: !!logged,
+				isSkipped: !!logged?.isSkipped,
+			};
+		});
+		clearDraft(effectiveDate);
+		setExercises(restored);
+		setHasChangedWorkout(false);
+	}
 
-			setExercises([...keptExercises, ...newExercises]);
-			setHasChangedWorkout(true);
-		} catch (error) {
-			console.error("Failed to save custom workout:", error);
-			alert("Failed to save custom workout.");
+	const handleChangeWorkout = async (selectedNames: string[]) => {
+		if (selectedNames.length === 0) {
+			await deleteCustomWorkoutPlan(effectiveDate);
+			restorePlannedWorkout();
+			return;
 		}
+
+		const existingNames = new Set(exercises.map((exercise) => exerciseNameKey(exercise.name)));
+		const added = selectedNames
+			.filter((name) => !existingNames.has(exerciseNameKey(name)))
+			.map((name) => ({ name, exerciseId: findWorkoutExercise(allExercises, name)?.id }));
+		const history = {
+			...lastSessionSets,
+			...(added.length > 0 ? await getLastExerciseSetsBulk(added, effectiveDate) : {}),
+		};
+		await saveCustomWorkoutPlan(selectedNames, effectiveDate);
+		const remaining = [...exercises];
+		setExercises(selectedNames.map((name, index) => {
+			const key = exerciseNameKey(name);
+			const existing = remaining.findIndex((exercise) => exerciseNameKey(exercise.name) === key);
+			return existing >= 0 ? remaining.splice(existing, 1)[0] : buildCustomWorkoutExercise(name, index, history);
+		}));
+		setHasChangedWorkout(true);
 	};
+
+	const changeWorkoutModal = showChangeWorkout && (
+		<ChangeWorkoutModal
+			exercises={allExercises}
+			preSelectedExerciseNames={workoutNames}
+			hasPlannedWorkout={!!template}
+			onClose={() => setShowChangeWorkout(false)}
+			onConfirm={handleChangeWorkout}
+		/>
+	);
 
 	const handleRemoveCustomWorkout = async () => {
 		try {
 			await deleteCustomWorkoutPlan(effectiveDate);
-			if (template?.exercises) {
-				const restoredExercises: Exercise[] = template.exercises.map((ex) => {
-					const loggedEx = initialWorkoutLog?.exercises?.find(
-						(le: any) =>
-							(ex.exerciseId && le.exerciseId === ex.exerciseId) ||
-							(le.name &&
-								ex.name &&
-								le.name.toLowerCase() === ex.name.toLowerCase()),
-					);
-					return {
-						...ex,
-						sets: loggedEx ? loggedEx.sets : getPrefilledSets(ex, activeMode),
-						pr:
-							initialPRs[ex.exerciseId]?.weight ||
-							initialPRs[ex.name]?.weight ||
-							0,
-						prReps:
-							initialPRs[ex.exerciseId]?.reps || initialPRs[ex.name]?.reps || 0,
-						isDone: !!loggedEx,
-					};
-				});
-				setExercises(restoredExercises);
-			} else {
-				setExercises([]);
-			}
-			setHasChangedWorkout(false);
+			restorePlannedWorkout();
 		} catch (error) {
 			console.error("Failed to remove custom workout:", error);
 			alert("Failed to remove custom workout.");
@@ -1100,7 +1063,7 @@ export default function WorkoutSession({
 		}
 	};
 
-	if (!template && !hasChangedWorkout) {
+	if (exercises.length === 0) {
 		return (
 			<PageWithSidebar>
 				<GlassCard className="p-12 md:mt-12 flex flex-col items-center justify-center text-center space-y-6 border-brand-primary/10 bg-brand-primary/5 max-w-2xl mx-auto min-h-[50vh]">
@@ -1128,14 +1091,7 @@ export default function WorkoutSession({
 						Back to Dashboard
 					</Link>
 				</GlassCard>
-				<ChangeWorkoutModal
-					open={showChangeWorkout}
-					exercises={allExercises}
-					preSelectedExerciseNames={exercises.map((ex) => ex.name)}
-					hasPlannedWorkout={!!template}
-					onClose={() => setShowChangeWorkout(false)}
-					onConfirm={handleChangeWorkout}
-				/>
+				{changeWorkoutModal}
 			</PageWithSidebar>
 		);
 	}
@@ -1241,8 +1197,8 @@ export default function WorkoutSession({
 
 				<button
 					onClick={async () => {
-						await requestNotificationPermission();
 						if (activeMode === "LIVE_SESSION") {
+							await requestNotificationPermission();
 							setShowMobilityWarmup(true);
 							sessionStats.startSession();
 						} else {
@@ -1340,11 +1296,11 @@ export default function WorkoutSession({
 											</div>
 										</div>
 										<div className="flex items-center space-x-4">
-											{getExerciseAlternatives(ex).length > 0 && (
+											{canSwap(ex, idx) && (
 												<button
 													onClick={() => setSwapIndex(idx)}
 													className="p-2 text-foreground/30 hover:text-brand-primary hover:bg-brand-primary/10 transition-colors rounded-lg"
-													title="Swap — do an OR alternative">
+													aria-label={`Swap ${ex.name}`}>
 													<ArrowLeftRight className="w-4 h-4" />
 												</button>
 											)}
@@ -1391,14 +1347,7 @@ export default function WorkoutSession({
 					</div>
 				</div>
 
-				<ChangeWorkoutModal
-					open={showChangeWorkout}
-					exercises={allExercises}
-					preSelectedExerciseNames={exercises.map((ex) => ex.name)}
-					hasPlannedWorkout={!!template}
-					onClose={() => setShowChangeWorkout(false)}
-					onConfirm={handleChangeWorkout}
-				/>
+				{changeWorkoutModal}
 				{swapModal}
 			</SessionLayout>
 		);
@@ -1669,6 +1618,7 @@ export default function WorkoutSession({
 				<SessionLayout
 					title={splitName || "Session"}
 					subtitle={`Week ${weekNumber} • ${DAYS[dayOfWeek]}`}
+					onBack={activeMode === "MANUAL_LOG" ? () => setStep(0) : undefined}
 					footer={footer}
 					exercises={exercises}
 					completedCount={completedCount}
@@ -1771,11 +1721,11 @@ export default function WorkoutSession({
 									</div>
 								</div>
 								<div className="flex items-center gap-2">
-									{!ex.isSkipped && getExerciseAlternatives(ex).length > 0 && (
+								{canSwap(ex, exIndex) && (
 										<button
 											onClick={() => setSwapIndex(exIndex)}
 											className="p-2 text-foreground/20 hover:text-brand-primary transition-colors rounded-lg hover:bg-brand-primary/10"
-											title="Swap — do an OR alternative">
+											aria-label={`Swap ${ex.name}`}>
 											<ArrowLeftRight className="w-4 h-4" />
 										</button>
 									)}
@@ -1799,7 +1749,7 @@ export default function WorkoutSession({
 												? "bg-foreground/5 text-foreground/40 hover:bg-foreground/10"
 												: "bg-brand-primary text-black shadow-[0_0_15px_rgba(249,115,22,0.2)] hover:scale-105 active:scale-95",
 										)}>
-										{(ex as any).isDone ? "Log Again" : "Log"}
+										{ex.isDone ? (activeMode === "MANUAL_LOG" ? "Edit" : "Log Again") : "Log"}
 										{(!ex as any).isDone ? null : (
 											<ArrowRight className="w-3 h-3 ml-2 shrink-0" />
 										)}
@@ -1922,11 +1872,11 @@ export default function WorkoutSession({
 									Target: {ex.targetSets} Sets • {ex.targetReps} Reps
 								</p>
 							</div>
-							{getExerciseAlternatives(ex).length > 0 && (
+							{canSwap(ex, activeExerciseIndex) && (
 								<button
 									onClick={() => setSwapIndex(activeExerciseIndex)}
 									className="flex items-center space-x-1.5 px-3 py-2 rounded-xl border-2 border-brand-primary/30 text-brand-primary hover:bg-brand-primary/10 transition-colors shrink-0"
-									title="Swap — do an OR alternative">
+									aria-label={`Swap ${ex.name}`}>
 									<ArrowLeftRight className="w-3.5 h-3.5" />
 									<span className="text-[10px] font-black uppercase tracking-widest">
 										Swap
@@ -1962,6 +1912,9 @@ export default function WorkoutSession({
 									<div className="col-span-4">
 										<input
 											type="number"
+											aria-label={`Set ${setIndex + 1} weight`}
+											ref={setIndex === 0 ? firstWeightInput : undefined}
+											placeholder="0"
 											value={set.weight || ""}
 											onChange={(e) =>
 												updateSet(
@@ -1977,6 +1930,7 @@ export default function WorkoutSession({
 									<div className="col-span-3">
 										<input
 											type="number"
+											aria-label={`Set ${setIndex + 1} reps`}
 											value={set.reps || ""}
 											onChange={(e) =>
 												updateSet(
@@ -2033,8 +1987,18 @@ export default function WorkoutSession({
 					<ExerciseHistoryCard
 						key={`${ex.name}|${ex.exerciseId || ""}`}
 						exerciseName={ex.name}
-						mode={activeMode}
-						onPlateauDetected={handlePlateauDetected}
+						exerciseId={ex.exerciseId}
+						beforeDate={effectiveDate}
+						onPlateauDetected={activeMode === "LIVE_SESSION" ? handlePlateauDetected : undefined}
+						onCopySets={activeMode === "MANUAL_LOG" ? (sets) => {
+							setExercises((current) => current.map((exercise, index) =>
+								index === activeExerciseIndex ? {
+									...exercise,
+									isSkipped: false,
+									sets: sets.map((set) => ({ ...set, completed: true })),
+								} : exercise));
+							firstWeightInput.current?.focus();
+						} : undefined}
 					/>
 					{plateauModal}
 					{swapModal}
@@ -2091,7 +2055,8 @@ const SessionLayout = ({
 	<div
 		className={cn(
 			maxWidth,
-			"mx-auto space-y-6 pb-12",
+			"mx-auto space-y-6",
+			hideTopBar && footer ? "pb-48" : "pb-12",
 			hideTopBar ? "pt-2" : "pt-4",
 		)}>
 		{stats && <PRsFeedDisplay prsHit={stats.prsHit} variant="mobile-toast" />}
@@ -2119,6 +2084,7 @@ const SessionLayout = ({
 					{onBack ? (
 						<button
 							onClick={onBack}
+							aria-label="Back"
 							className="glass-button w-10 h-10 rounded-xl border-foreground/10 flex items-center justify-center">
 							<ChevronLeft className="w-5 h-5 text-foreground" />
 						</button>

@@ -24,6 +24,10 @@ import Link from "next/link";
 import { EmptyState } from "@/components/ui/EmptyState";
 import { DeleteWorkoutButton } from "@/components/DeleteWorkoutButton";
 import { cn } from "@/lib/utils";
+import { shiftDay } from "@/lib/calendar-week";
+import { toUTCDayString } from "@/lib/day-boundary";
+import { getUserToday } from "@/lib/user-day";
+import { ExpandableExerciseHistory } from "@/components/workout/ExerciseHistoryCard";
 import {
 	HistorySidebar,
 } from "@/components/sidebar/HistorySidebar";
@@ -60,7 +64,7 @@ export default async function WorkoutsPage({
 	const resolvedParams = await searchParams;
 
 	const targetDateStr =
-		resolvedParams.date || format(new Date(), "yyyy-MM-dd");
+		resolvedParams.date || await getUserToday();
 
 	const session = await getServerSession(authOptions);
 	const userId = (session?.user as { id?: string } | undefined)?.id;
@@ -88,6 +92,7 @@ export default async function WorkoutsPage({
 			: {};
 
 	const exercises = log?.exercises || [];
+	const historyCutoff = log ? shiftDay(toUTCDayString(log.date), 1) : targetDateStr;
 	const totalPRs = exercises.reduce(
 		(acc, ex) => (prStatus[ex.name]?.isPR ? acc + 1 : acc),
 		0,
@@ -301,6 +306,13 @@ export default async function WorkoutsPage({
 																</div>
 															</div>
 														) : null}
+														{!ex.isSkipped && (
+															<ExpandableExerciseHistory
+																exerciseName={ex.name}
+																exerciseId={ex.exerciseId}
+																beforeDate={historyCutoff}
+															/>
+														)}
 													</div>
 												);
 											})}
